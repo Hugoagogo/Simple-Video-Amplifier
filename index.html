@@ -65,6 +65,7 @@ a.dl{color:var(--acc);font-weight:600}
 .prow span{color:var(--mute);font:500 13px "IBM Plex Mono",monospace}
 .prow button{min-height:36px;padding:0 10px;font-size:13px}
 #prev,#out,#liveOut{cursor:crosshair}
+#camInfo{overflow-wrap:anywhere}
 /* Live mode: plots beside the picture; on narrow screens, below it with the picture pinned while they scroll. */
 #liveView{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(320px,1fr);gap:16px;align-items:start}
 #livePlots .card{margin:0;display:flex;flex-direction:column}#livePlots .card>.hint{order:9}#livePlots .card>.hint+select{margin-top:0}
@@ -831,14 +832,16 @@ function fitCanvas(c){
   c.style.maxWidth='none';c.style.width=Math.floor(Math.min(availW,availH*c.width/c.height))+'px';
 }
 /* Side by side: stack vertically or horizontally, whichever shows the pair larger in the space available. */
-function stackVertical(W,H,box){
+// Given the current arrangement, it is kept unless the other is clearly larger, so a phone's address bar sliding in and out can't flip it.
+function stackVertical(W,H,box,cur){
   const availW=box.clientWidth||innerWidth,availH=screenShare(box)*innerHeight;
-  const sRow=Math.min(availW/(2*W),availH/H),sCol=Math.min(availW/W,availH/(2*H));
-  return Math.abs(sCol-sRow)<1e-6?W>=H:sCol>sRow;
+  const cap=document.querySelector('.fitChk').checked?Infinity:1,sRow=Math.min(cap,availW/(2*W),availH/H),sCol=Math.min(cap,availW/W,availH/(2*H));
+  if(cur!=null&&Math.max(sRow,sCol)<1.1*Math.min(sRow,sCol))return cur;
+  return sCol>sRow;
 }
 const fitAll=()=>{
-  if(S.view==='side'&&nOut()&&stackVertical(S.W,S.H,$('screen'))!==S.vert){layout();drawFrame(S.idx);}
-  if(live.on&&live.view==='side'&&stackVertical(live.W,live.H,lc.parentElement)!==live.vert)liveLayout();
+  if(S.view==='side'&&nOut()&&!S.exporting&&stackVertical(S.W,S.H,$('screen'),S.vert)!==S.vert){layout();drawFrame(S.idx);}
+  if(live.on&&live.view==='side'&&!live.rec&&stackVertical(live.W,live.H,lc.parentElement,live.vert)!==live.vert)liveLayout();
   fitCanvas(prev);fitCanvas(out);fitCanvas(lc);
 };
 addEventListener('resize',()=>requestAnimationFrame(fitAll));
@@ -1108,7 +1111,7 @@ $('backBtn').onclick=showSource;
 $('exportBtn').onclick=async()=>{
   const mime=pickMime();
   if(!mime||!out.captureStream){$('pStatus').textContent='This browser cannot record video.';return;}
-  pause();$('exportBtn').disabled=true;
+  pause();$('exportBtn').disabled=true;S.exporting=true;
   const fps=S.fsAtLoad*+$('speed').value;
   const stream=out.captureStream(Math.min(60,Math.round(fps)));
   const rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:8e6});const chunks=[];
@@ -1120,7 +1123,7 @@ $('exportBtn').onclick=async()=>{
     drawFrame(i);$('pStatus').textContent=`Recording ${i+1}/${n}…`;
     const due=t0+(i+1)*1000/fps;await new Promise(r=>setTimeout(r,Math.max(0,due-performance.now())));
   }
-  rec.stop();await stopped;
+  rec.stop();await stopped;S.exporting=false;fitAll();
   const ext=mime.includes('mp4')?'mp4':'webm';
   const blob=new Blob(chunks,{type:mime.split(';')[0]});
   $('pStatus').textContent=await saveBlob(blob,`motion-amplified-${S.view}.${ext}`);
@@ -1675,7 +1678,7 @@ $('liveRec').onclick=()=>{
   if(live.rec){live.rec.stop();return;}
   const mime=pickMime(),chunks=[];const rec=new MediaRecorder(lc.captureStream(Math.min(60,Math.round(live.fsUsed)||30)),{mimeType:mime,videoBitsPerSecond:8e6});
   rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
-  rec.onstop=async()=>{live.rec=null;$('liveRec').textContent='Record';$('liveRec').classList.remove('on');
+  rec.onstop=async()=>{live.rec=null;fitAll();$('liveRec').textContent='Record';$('liveRec').classList.remove('on');
     const msg=await saveBlob(new Blob(chunks,{type:mime.split(';')[0]}),`motion-live.${mime.includes('mp4')?'mp4':'webm'}`);$('liveStatus').textContent=msg;};
   rec.start(250);live.rec=rec;$('liveRec').textContent='Stop recording';$('liveRec').classList.add('on');
 };
