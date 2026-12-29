@@ -1403,16 +1403,62 @@ function camReport(extra){
   const rr=caps.width&&caps.width.max?`${fr?', ':' ('}up to ${caps.width.max}×${caps.height.max})`:(fr?')':'');
   $('camInfo').textContent=`Camera is giving ${st.width||lv.videoWidth}×${st.height||lv.videoHeight} at ${st.frameRate?(+st.frameRate).toFixed(0):'?'} fps${fr}${rr}${t.label?' — '+t.label:''}.${extra?' '+extra:''}`;
 }
+// Mean brightness (0-255) of the raw camera picture.
+const bmC=document.createElement('canvas');bmC.width=32;bmC.height=24;const bmX=bmC.getContext('2d',{willReadFrequently:true});
+function camBrightness(){bmX.drawImage(lv,0,0,32,24);const d=bmX.getImageData(0,0,32,24).data;let v=0;
+  for(let k=0;k<d.length;k+=4)v+=0.299*d[k]+0.587*d[k+1]+0.114*d[k+2];return v/(d.length/4);}
+/* Lock exposure, focus and white balance one at a time, checking the picture after each. Phones often report an
+   out-of-date exposure time, and manual exposure also needs an ISO, so a blind lock can turn the picture black:
+   exposure is corrected until the brightness matches what auto gave, or put back to auto if it can't. */
 async function lockCam(){
-  const t=live.stream&&live.stream.getVideoTracks()[0];if(!t||!t.getCapabilities)return'';
+  const stream=live.stream,t=stream&&stream.getVideoTracks()[0];if(!t||!t.getCapabilities)return'';
   let caps;try{caps=t.getCapabilities();}catch(e){return'';}
-  const st=t.getSettings(),adv={},done=[];
-  if(caps.exposureMode&&caps.exposureMode.includes('manual')){adv.exposureMode='manual';if(st.exposureTime)adv.exposureTime=st.exposureTime;done.push('exposure');}
-  if(caps.focusMode&&caps.focusMode.includes('manual')){adv.focusMode='manual';if(st.focusDistance!=null)adv.focusDistance=st.focusDistance;done.push('focus');}
-  if(caps.whiteBalanceMode&&caps.whiteBalanceMode.includes('manual')){adv.whiteBalanceMode='manual';if(st.colorTemperature)adv.colorTemperature=st.colorTemperature;done.push('white balance');}
-  if(!done.length)return'This camera/browser does not allow locking exposure, focus or white balance.';
-  try{await t.applyConstraints({advanced:[adv]});return'Locked: '+done.join(', ')+'.';}catch(e){return'Could not lock settings ('+(e.name||e)+').';}
+  const gone=()=>live.stream!==stream,can=k=>Array.isArray(caps[k])&&caps[k].includes('manual');
+  if(!can('exposureMode')&&!can('focusMode')&&!can('whiteBalanceMode'))return'This camera/browser does not allow locking exposure, focus or white balance.';
+  const lim=(v,c)=>{v=Math.min(c.max,Math.max(c.min,v));return c.step?Math.min(c.max,c.min+Math.round((v-c.min)/c.step)*c.step):v;};
+  const near=(b,ref)=>Math.abs(b-ref)<=Math.max(6,ref*0.12);
+  const base=camBrightness(),adv={},done=[],auto=[];
+  // Settings are sent cumulatively, because each applyConstraints call replaces the one before.
+  const apply=async(add,wait)=>{Object.assign(adv,add);await t.applyConstraints({advanced:[{...adv}]});await sleep(wait);};
+  const undo=async(mode,keys)=>{for(const k of keys)delete adv[k];try{await apply({[mode]:'continuous'},300);}catch(e){}};
+  const simple=async(mode,key,name)=>{
+    if(!can(mode)||gone())return;const st=t.getSettings(),add={[mode]:'manual'};if(st[key]!=null)add[key]=st[key];
+    try{await apply(add,400);if(gone())return;if(near(camBrightness(),base)||camBrightness()>base*0.6){done.push(name);return;}}catch(e){}
+    await undo(mode,[key]);auto.push(name);};
+  await simple('whiteBalanceMode','colorTemperature','white balance');
+  await simple('focusMode','focusDistance','focus');
+  if(can('exposureMode')&&!gone()){
+    const st=t.getSettings(),ct=caps.exposureTime&&caps.exposureTime.max?caps.exposureTime:null,ci=caps.iso&&caps.iso.max?caps.iso:null;
+    // exposureTime is in 100 µs units; keep it within one frame so the frame rate holds.
+    const tMax=ct?Math.max(ct.min,Math.min(ct.max,10000/(st.frameRate||30))):0;
+    let et=ct?lim(Math.min(tMax,st.exposureTime||tMax/2),ct):0,iso=ci?lim(st.iso||ci.min,ci):0,ok=false;
+    try{
+      for(let n=0;n<8&&!gone();n++){
+        const add={exposureMode:'manual'};if(ct)add.exposureTime=et;if(ci)add.iso=iso;
+        await apply(add,350);if(gone())break;
+        const b=camBrightness();if(near(b,base)){ok=true;break;}
+        if(!ct&&!ci)break;
+        // Pixel values are gamma-encoded, so convert the brightness ratio to a light ratio.
+        let need=Math.min(16,Math.max(1/16,Math.pow(Math.max(base,1)/Math.max(b,1),2.2)));const e0=et,i0=iso;
+        if(ct){et=lim(Math.min(tMax,et*need),ct);need*=e0/(et||1);}
+        if(ci)iso=lim(iso*need,ci);
+        if(et===e0&&iso===i0)break;
+      }
+    }catch(e){}
+    if(ok)done.push('exposure');else if(!gone()){await undo('exposureMode',['exposureTime','iso']);auto.push('exposure');}
+  }
+  if(gone())return'';
+  return(done.length?'Locked: '+done.join(', ')+'.':'')+(auto.length?` Left on auto: ${auto.join(', ')} (locking changed the picture).`:'');
 }
+async function unlockCam(){
+  const t=live.stream&&live.stream.getVideoTracks()[0];if(!t||!t.getCapabilities)return'';
+  try{const caps=t.getCapabilities(),a={};for(const k of['exposureMode','focusMode','whiteBalanceMode'])if(Array.isArray(caps[k])&&caps[k].includes('continuous'))a[k]='continuous';
+    if(Object.keys(a).length)await t.applyConstraints({advanced:[a]});return'Exposure, focus and white balance are on auto.';}catch(e){return'';}
+}
+let lockBusy=Promise.resolve();
+function setLock(){lockBusy=lockBusy.then(async()=>{const stream=live.stream;if(!live.on||!stream)return;
+  const m=$('camLock').checked?await lockCam():await unlockCam();if(live.stream!==stream)return;camReport(m);if(live.mag)live.mag.first=true;}).catch(()=>{});}
+$('camLock').addEventListener('change',setLock);
 async function startLive(){
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){$('liveStatus').textContent='No camera access in this browser (needs https or a local file in Chrome).';return;}
   $('liveStart').disabled=true;
@@ -1436,7 +1482,8 @@ async function startLive(){
   live.on=true;liveProbeReset();liveLayout();$('liveEmpty').classList.add('hide');
   $('liveStop').disabled=false;$('liveRec').disabled=!pickMime();$('camScan').disabled=false;
   camReport();
-  if($('camLock').checked){const stream=live.stream;setTimeout(async()=>{if(live.stream!==stream)return;const m=await lockCam();camReport(m);if(live.mag)live.mag.first=true;},2000);}
+  if($('camLock').checked){const stream=live.stream;setTimeout(()=>{if(live.stream===stream&&$('camLock').checked)setLock();},2000);}
+  const trk=live.stream.getVideoTracks()[0];trk.addEventListener('ended',()=>{if(live.stream&&live.stream.getVideoTracks()[0]===trk){stopLive();$('liveStatus').textContent='The camera was stopped by the phone or another app. Press Start camera to continue.';}});
   liveLoop();
 }
 async function restartLive(){if(live.on){stopLive();await startLive();}}
@@ -1496,7 +1543,7 @@ function liveLoop(){
   }
   if(++lCount%30===0&&lTimes.length>10){
     const fps=(lTimes.length-1)/((lTimes[lTimes.length-1]-lTimes[0])/1000);
-    if(Math.abs(fps-live.fsUsed)/live.fsUsed>0.08){live.fsUsed=Math.round(fps*10)/10;live.mag.setParams(readParams(live.fsUsed));checkNyq();}
+    if(Math.abs(fps-live.fsUsed)/live.fsUsed>0.08){live.fsUsed=Math.round(fps*10)/10;live.mag.setParams(readParams(live.fsUsed));live.mag.first=true;checkNyq();}
     $('liveStatus').textContent=`${live.gpu?'GPU':'CPU'} · processing ${W}×${H} at ${fps.toFixed(1)} fps${live.camFps&&fps<live.camFps*0.85?` (camera ${live.camFps} fps — can't keep up, lower processing width)`:''} · band ${live.mag.band[0].toFixed(2)}–${live.mag.band[1].toFixed(2)} Hz${live.rec?' · REC':''}`;
   }
   next();
