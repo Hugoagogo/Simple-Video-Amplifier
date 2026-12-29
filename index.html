@@ -117,6 +117,9 @@ a.dl{color:var(--acc);font-weight:600}
         <div class="views" id="liveViews">
           <button data-v="amp" class="on">Amplified</button><button data-v="side">Side by side</button><button data-v="motion">Difference</button>
         </div>
+        <label class="f" for="bright">Brightness <span id="brightVal">0</span></label>
+        <div class="knob"><input type="range" id="bright" min="-3" max="3" step="0.25" value="0"><button id="brightReset">Reset</button></div>
+        <p class="hint" id="brightInfo"></p>
         <div class="btns">
           <button id="liveStart" class="go">Start camera</button>
           <button id="liveStop" disabled>Stop</button>
@@ -227,9 +230,11 @@ a.dl{color:var(--acc);font-weight:600}
         <div class="btns">
           <button id="specBtn" disabled>Analyse clip</button>
           <select id="probeSize" style="width:auto" aria-label="Probe size"><option value="0.03">Probe: small</option><option value="0.06" selected>Probe: medium</option><option value="0.12">Probe: large</option></select>
+          <select id="probePk" style="width:auto" aria-label="Probe peak"><option value="band" selected>Peak: in amplified band</option><option value="all">Peak: whole range</option></select>
           <button id="probeClear">Clear probes</button>
           <select id="probeWin" class="hide" style="width:auto" aria-label="Live history"><option value="5">History: 5 s</option><option value="10" selected>History: 10 s</option><option value="20">History: 20 s</option><option value="30">History: 30 s</option></select>
         </div>
+        <label class="chk"><input type="checkbox" id="probeLbl" checked> Show peak next to each probe on the video</label>
         <div class="status" id="sStatus"></div>
       </section>
       <section class="card">
@@ -664,6 +669,7 @@ function onParams(){drawSpec();
     $('mStatus').textContent=`GPU · amplified live as it plays — settings apply instantly · band ${GPUF.band[0].toFixed(2)}–${GPUF.band[1].toFixed(2)} Hz · jumps need ${GPUF.K} frames of run-up (${(GPUF.K/realFs()).toFixed(1)} s)`;
     if(!S.playing&&!out.classList.contains('hide')){cancelAnimationFrame(gpuRedraw);gpuRedraw=requestAnimationFrame(()=>drawFrame(S.idx));}}
   if(live.mag){if(!live.gpu&&live.mag.mode!==ampMode)live.mag=makeMag(live.W,live.H,ampMode);live.mag.setParams(readParams(live.fsUsed));}
+  if(probes.length&&peakInBand()){renderProbeList();if(!prev.classList.contains('hide')||!S.gpuOut)redrawView();}
   checkNyq();}
 function checkNyq(){const fs=live.on?live.fsUsed:realFs();const ny=fs/2;
   const warn=(+$('fh').value>=ny)?`High cut is above Nyquist (${ny.toFixed(1)} Hz) — it will be clamped. `:'';
@@ -1217,28 +1223,70 @@ function computeProbes(){
 const probeFs=r=>r&&r.fs?r.fs:S.fsAtLoad*(+$('slow').value||1);
 function probePeak(p){if(!p.res||!p.res.sp)return 0;const fs=probeFs(p.res),{pow,N}=p.res.sp,df=fs/N,lo=Math.max(2,Math.ceil(0.1/df));
   let b=lo;for(let k=lo;k<N/2;k++)if(pow[k]>pow[b])b=k;return b*df;}
-function renderProbes(){
+/* Strongest peak inside the amplified band. The band can be narrower than an FFT bin, so the windowed spectrum is
+   evaluated on a fine grid. Only a true local maximum counts: energy leaking in from a peak outside the band rises
+   towards the band edge and is not reported. Returns {f, a} (a = 0-to-peak amplitude) or null. */
+function bandPeak(p){
+  const r=p.res;if(!r||!r.sp)return null;
+  const fs=probeFs(r),s=r.s,n=s.length,T=n/fs,lo=Math.max(+$('fl').value||0,1/T),hi=Math.min(+$('fh').value||0,fs/2*0.98),key=fs+'|'+lo+'|'+hi;
+  if(r.bpKey===key)return r.bp;r.bpKey=key;r.bp=null;if(!(hi>lo))return null;
+  const amp=f=>{const w=2*Math.PI*f/fs,cw=Math.cos(w),sw=Math.sin(w),h=2*Math.PI/(n-1),ch=Math.cos(h),sh=Math.sin(h);let c=1,q=0,a=1,b=0,re=0,im=0;
+    for(let t=0;t<n;t++){const v=s[t]*(0.5-0.5*a);re+=v*c;im-=v*q;let u=c*cw-q*sw;q=c*sw+q*cw;c=u;u=a*ch-b*sh;b=a*sh+b*ch;a=u;}
+    return 4*Math.hypot(re,im)/n;};
+  const scan=(a,b)=>{const M=Math.max(8,Math.ceil((b-a)*T*8)),d=(b-a)/M,v=[];for(let k=-1;k<=M+1;k++)v.push(amp(a+k*d));
+    let best=null;for(let k=1;k<=M+1;k++)if(v[k]>=v[k-1]&&v[k]>=v[k+1]&&v[k]>0&&(!best||v[k]>best.a)){
+      const den=v[k-1]-2*v[k]+v[k+1],o=den<0?0.5*(v[k-1]-v[k+1])/den:0;best={f:Math.min(hi,Math.max(lo,a+(k-1+o)*d)),a:v[k]};}
+    return best;};
+  if((hi-lo)*T<=8)return r.bp=scan(lo,hi);
+  // Wide band: find candidates in the FFT, then refine around them.
+  const {pow,N}=r.sp,df=fs/N,c=[];
+  for(let k=Math.max(1,Math.ceil(lo/df));k<N/2-1&&k*df<=hi;k++)if(pow[k]>=pow[k-1]&&pow[k]>=pow[k+1])c.push(k);
+  c.sort((a,b)=>pow[b]-pow[a]);
+  for(const k of c.slice(0,5)){const b=scan(Math.max(lo,(k-1)*df),Math.min(hi,(k+1)*df));if(b)return r.bp=b;}
+  return null;
+}
+const fmtAmp=(r,a)=>`±${a<0.001?a.toExponential(1):a.toFixed(a<1?3:2)}${r.kind==='colour'?'':' px'}`;
+const peakInBand=()=>$('probePk').value==='band';
+// Overall peak, in the same form as bandPeak.
+function allPeak(p){const r=p.res;if(!r||!r.sp)return null;const f=probePeak(p),{N}=r.sp;return{f,a:binAmp(r.sp,Math.round(f/(probeFs(r)/N)))};}
+const shownPeak=p=>peakInBand()?bandPeak(p):allPeak(p);
+const peakTxt=p=>{const k=allPeak(p),all=`${k.f.toFixed(2)} Hz ${fmtAmp(p.res,k.a)}`;if(!peakInBand())return`peak ${all}`;
+  const b=bandPeak(p);return`${b?`in band ${b.f.toFixed(2)} Hz ${fmtAmp(p.res,b.a)}`:'no peak in band'} · overall peak ${all}`;};
+function renderProbes(){renderProbeList();drawSpec();drawTrace();redrawView();}
+function renderProbeList(){
   const list=$('probeList');
   list.innerHTML=probes.map((p,i)=>{const r=p.res;
     const txt=!r?(isLive()?(live.on?'collecting history…':'start the camera to measure'):nF()?'probe off the image':'load frames to measure'):r.kind==='flat'?'no detail here to track — move it onto an edge or texture':
-      r.kind==='colour'?`peak ${probePeak(p).toFixed(2)} Hz · colour ±${r.rms.toFixed(2)} rms`:
-      `peak ${probePeak(p).toFixed(2)} Hz · ${r.rms.toFixed(3)} px rms, ${r.pp.toFixed(2)} px p-p at ${r.angle.toFixed(0)}°${r.weak?' · single edge, so only motion across it':''}`;
+      r.kind==='colour'?`${peakTxt(p)} · colour ±${r.rms.toFixed(2)} rms`:
+      `${peakTxt(p)} · ${r.rms.toFixed(3)} px rms, ${r.pp.toFixed(2)} px p-p at ${r.angle.toFixed(0)}°${r.weak?' · single edge, so only motion across it':''}`;
     return `<div class="prow"><i style="background:${p.col}"></i><b>P${p.id}</b><span>${txt}</span>${r&&r.kind!=='flat'?`<button data-use="${i}">Use peak</button>`:''}<button data-del="${i}" aria-label="Remove probe">✕</button></div>`;}).join('');
-  drawSpec();drawTrace();redrawView();
 }
 $('probeList').onclick=e=>{const b=e.target.closest('button');if(!b)return;
   if(b.dataset.del!=null){probes.splice(+b.dataset.del,1);renderProbes();}
   else if(b.dataset.use!=null){const f=probePeak(probes[+b.dataset.use]);$('fl').value=(f*0.8).toFixed(2);$('fh').value=(f*1.2).toFixed(2);$('preset').value='';onParams();}};
 $('probeClear').onclick=()=>{probes.length=0;renderProbes();};
-$('probeSize').onchange=computeProbes;
+$('probeSize').onchange=computeProbes;$('probePk').onchange=renderProbes;$('probeLbl').onchange=redrawView;
 function redrawView(){if(isLive())return;if(!prev.classList.contains('hide'))drawPrev();else if(!out.classList.contains('hide')&&!S.playing)drawFrame(S.idx);}
 // Markers on a frame drawn at (ox,oy) with size w×h on context c.
 function drawProbes(c,ox,oy,w,h){
-  if(!probes.length)return;const R=probeRadius(w,h);c.save();c.lineWidth=Math.max(1.5,w/320);c.font=`600 ${Math.max(11,Math.round(w/45))}px IBM Plex Sans,sans-serif`;
+  if(!probes.length)return;const R=probeRadius(w,h),cv=c.canvas;c.save();c.lineWidth=Math.max(1.5,w/320);
+  // Size text for the screen, not the canvas: a wide canvas shown small on a phone would be unreadable.
+  const px=Math.round(Math.max(11,w/45,Math.min(w/16,12*cv.width/(cv.clientWidth||cv.width)))),lh=Math.round(px*1.2),pad=Math.round(px*0.35),boxes=[];
+  c.font=`600 ${px}px IBM Plex Sans,sans-serif`;
   for(const p of probes){const x=ox+p.u*w,y=oy+p.v*h;
     c.strokeStyle='rgba(0,0,0,.6)';c.beginPath();c.arc(x,y,R+c.lineWidth,0,7);c.stroke();
-    c.strokeStyle=p.col;c.beginPath();c.arc(x,y,R,0,7);c.stroke();
-    c.fillStyle=p.col;c.fillText('P'+p.id,x+R+3,y-R+4);}
+    c.strokeStyle=p.col;c.beginPath();c.arc(x,y,R,0,7);c.stroke();}
+  for(const p of probes){const x=ox+p.u*w,y=oy+p.v*h,lines=['P'+p.id];
+    if($('probeLbl').checked&&p.res&&p.res.sp){const k=shownPeak(p);
+      if(k){lines[0]+=` ${k.f.toFixed(2)} Hz`;lines.push(fmtAmp(p.res,k.a));}else lines[0]+=' no peak in band';}
+    const bw=Math.max(...lines.map(t=>c.measureText(t).width))+pad*2,bh=lines.length*lh+pad,g=R+c.lineWidth*2+2;
+    // Right of the probe, or left if it would run off the picture; then clear of labels already placed.
+    let bx=x+g;if(bx+bw>ox+w)bx=x-g-bw;bx=Math.max(ox,Math.min(ox+w-bw,bx));
+    const fit=v=>Math.max(oy,Math.min(oy+h-bh,v)),free=v=>!boxes.some(b=>bx<b.x+b.w&&bx+bw>b.x&&v<b.y+b.h&&v+bh>b.y);
+    let by=fit(y-bh/2);for(let i=1;i<=12&&!free(by);i++){const v=fit(y-bh/2+(i&1?1:-1)*Math.ceil(i/2)*lh);if(free(v))by=v;}
+    boxes.push({x:bx,y:by,w:bw,h:bh});
+    c.fillStyle='rgba(0,0,0,.6)';c.fillRect(bx,by,bw,bh);c.fillStyle=p.col;c.textBaseline='middle';
+    lines.forEach((t,i)=>c.fillText(t,bx+pad,by+pad/2+lh*(i+0.5)));}
   c.restore();
 }
 function tapImage(c,e){
@@ -1374,7 +1422,7 @@ let lastSpecW=-1;const specRO=new ResizeObserver(ents=>{const w=Math.round(ents[
 specRO.observe(spec);
 
 /* ================= live mode ================= */
-const live={on:false,stream:null,mag:null,fsUsed:30,facing:'environment',view:'amp',rec:null};
+const live={adv:{},evCam:0,evBad:false,lockExp:null,on:false,stream:null,mag:null,fsUsed:30,facing:'environment',view:'amp',rec:null};
 const lv=document.createElement('video');lv.playsInline=true;lv.muted=true;
 const lc=$('liveOut'),lctx=lc.getContext('2d');
 const pc=document.createElement('canvas'),pctx=pc.getContext('2d',{willReadFrequently:true});
@@ -1410,14 +1458,14 @@ function camBrightness(){bmX.drawImage(lv,0,0,32,24);const d=bmX.getImageData(0,
 /* Lock exposure, focus and white balance one at a time, checking the picture after each. Phones often report an
    out-of-date exposure time, and manual exposure also needs an ISO, so a blind lock can turn the picture black:
    exposure is corrected until the brightness matches what auto gave, or put back to auto if it can't. */
+const lim=(v,c)=>{v=Math.min(c.max,Math.max(c.min,v));return c.step?Math.min(c.max,c.min+Math.round((v-c.min)/c.step)*c.step):v;};
 async function lockCam(){
   const stream=live.stream,t=stream&&stream.getVideoTracks()[0];if(!t||!t.getCapabilities)return'';
   let caps;try{caps=t.getCapabilities();}catch(e){return'';}
   const gone=()=>live.stream!==stream,can=k=>Array.isArray(caps[k])&&caps[k].includes('manual');
   if(!can('exposureMode')&&!can('focusMode')&&!can('whiteBalanceMode'))return'This camera/browser does not allow locking exposure, focus or white balance.';
-  const lim=(v,c)=>{v=Math.min(c.max,Math.max(c.min,v));return c.step?Math.min(c.max,c.min+Math.round((v-c.min)/c.step)*c.step):v;};
   const near=(b,ref)=>Math.abs(b-ref)<=Math.max(6,ref*0.12);
-  const base=camBrightness(),adv={},done=[],auto=[];
+  const base=camBrightness(),adv=live.adv,done=[],auto=[];
   // Settings are sent cumulatively, because each applyConstraints call replaces the one before.
   const apply=async(add,wait)=>{Object.assign(adv,add);await t.applyConstraints({advanced:[{...adv}]});await sleep(wait);};
   const undo=async(mode,keys)=>{for(const k of keys)delete adv[k];try{await apply({[mode]:'continuous'},300);}catch(e){}};
@@ -1445,20 +1493,67 @@ async function lockCam(){
         if(et===e0&&iso===i0)break;
       }
     }catch(e){}
-    if(ok)done.push('exposure');else if(!gone()){await undo('exposureMode',['exposureTime','iso']);auto.push('exposure');}
+    if(ok){done.push('exposure');live.lockExp={et,iso,ct,ci,tMax,ev:live.evCam};}else if(!gone()){await undo('exposureMode',['exposureTime','iso']);auto.push('exposure');}
   }
   if(gone())return'';
   return(done.length?'Locked: '+done.join(', ')+'.':'')+(auto.length?` Left on auto: ${auto.join(', ')} (locking changed the picture).`:'');
 }
 async function unlockCam(){
   const t=live.stream&&live.stream.getVideoTracks()[0];if(!t||!t.getCapabilities)return'';
-  try{const caps=t.getCapabilities(),a={};for(const k of['exposureMode','focusMode','whiteBalanceMode'])if(Array.isArray(caps[k])&&caps[k].includes('continuous'))a[k]='continuous';
-    if(Object.keys(a).length)await t.applyConstraints({advanced:[a]});return'Exposure, focus and white balance are on auto.';}catch(e){return'';}
+  live.lockExp=null;const ec=live.adv.exposureCompensation;live.adv={};if(ec!=null)live.adv.exposureCompensation=ec;live.evCam=ec||0;
+  try{const caps=t.getCapabilities(),a=live.adv;for(const k of['exposureMode','focusMode','whiteBalanceMode'])if(Array.isArray(caps[k])&&caps[k].includes('continuous'))a[k]='continuous';
+    if(Object.keys(a).length)await t.applyConstraints({advanced:[{...a}]});return'Exposure, focus and white balance are on auto.';}catch(e){return'';}
 }
 let lockBusy=Promise.resolve();
 function setLock(){lockBusy=lockBusy.then(async()=>{const stream=live.stream;if(!live.on||!stream)return;
-  const m=$('camLock').checked?await lockCam():await unlockCam();if(live.stream!==stream)return;camReport(m);if(live.mag)live.mag.first=true;}).catch(()=>{});}
+  const m=$('camLock').checked?await lockCam():await unlockCam();if(live.stream!==stream)return;if(brightEV()&&!live.lockExp)await sleep(700);await applyBright();if(live.stream!==stream)return;camReport(m);if(live.mag)live.mag.first=true;}).catch(()=>{});}
 $('camLock').addEventListener('change',setLock);
+/* Brightness slider, in stops (EV). The camera's own exposure is used as far as it goes: exposure time and ISO when
+   exposure is locked, exposure compensation when it is on auto. live.evCam is what the camera contributes; the rest is
+   made up by scaling the picture in camSource(). */
+const brightEV=()=>+$('bright').value,softEV=()=>{const d=brightEV()-live.evCam;return Math.abs(d)<0.13?0:d;};
+const gC=document.createElement('canvas'),gX=gC.getContext('2d');
+function camSource(){
+  const ev=softEV();if(!ev)return lv;
+  const {W,H}=live;if(gC.width!==W||gC.height!==H){gC.width=W;gC.height=H;}
+  let g=Math.pow(2,ev/2.2); // pixel values are gamma-encoded
+  gX.globalAlpha=1;gX.globalCompositeOperation='copy';gX.drawImage(lv,0,0,W,H);
+  if(g<1){gX.globalCompositeOperation='source-over';gX.globalAlpha=1-g;gX.fillStyle='#000';gX.fillRect(0,0,W,H);}
+  else{gX.globalCompositeOperation='lighter';for(g-=1;g>0.002;g-=1){gX.globalAlpha=Math.min(1,g);gX.drawImage(lv,0,0,W,H);}}
+  return gC;
+}
+// A brightness step is not motion: restart the filter and the probe histories.
+function brightStep(){if(live.mag)live.mag.first=true;liveProbeReset();}
+function brightText(){const v=brightEV();$('brightVal').textContent=v?`${v>0?'+':'−'}${Math.abs(v)} EV`:'0';
+  $('brightInfo').textContent=!live.on||!v?'':!softEV()?"Using the camera's own exposure.":Math.abs(live.evCam)>0.13?'Camera exposure is at its limit, so the picture is also being adjusted.':"This camera's exposure can't be adjusted here, so the picture is being adjusted instead.";}
+async function applyBright(){
+  const stream=live.stream,t=stream&&stream.getVideoTracks()[0],ev=brightEV();if(!t)return;
+  let caps={};try{caps=t.getCapabilities?t.getCapabilities():{};}catch(e){}
+  const X=live.lockExp,cc=caps.exposureCompensation,from=live.evCam;let add=null,to=from;
+  if(live.evBad||Math.abs(ev-from)<0.01){}
+  else if(X&&(X.ct||X.ci)){
+    let need=Math.pow(2,ev-X.ev),et=X.et,iso=X.iso;add={exposureMode:'manual'};
+    const time=()=>{if(X.ct){et=lim(Math.min(X.tMax,X.et*need),X.ct)||X.et;need*=X.et/et;}},gain=()=>{if(X.ci){iso=lim(X.iso*need,X.ci)||X.iso;need*=X.iso/iso;}};
+    if(need<1){gain();time();}else{time();gain();} // brighter: longer exposure first; darker: lower ISO first (less noise)
+    if(X.ct)add.exposureTime=et;if(X.ci)add.iso=iso;to=ev-Math.log2(need);
+  }else if(!X&&cc&&cc.max>cc.min){to=lim(ev,cc);add={exposureCompensation:to};}
+  if(add&&Math.abs(to-from)>0.01){
+    const old={...live.adv},b0=camBrightness(),d=to-from;let bad=false;
+    try{Object.assign(live.adv,add);await t.applyConstraints({advanced:[{...live.adv}]});if(live.stream!==stream)return;
+      live.evCam=to;brightStep();await sleep(X?500:900);if(live.stream!==stream)return;
+      // Some phones accept the setting and ignore it, or do something else: check the picture moved the right way.
+      const b1=camBrightness();bad=Math.abs(d)>=0.75&&(d>0?b0<200&&b1<b0*1.05:b0>12&&b1>b0*0.95);
+    }catch(e){bad=true;}
+    if(bad){live.evBad=true;live.evCam=from;live.adv=old;
+      const back={...old};if(!X&&back.exposureCompensation==null)back.exposureCompensation=lim(0,cc);
+      try{await t.applyConstraints({advanced:[back]});}catch(e){}if(live.stream!==stream)return;}
+    brightStep();
+  }
+  brightText();
+}
+let brightT=0;
+function setBright(){brightText();brightStep();clearTimeout(brightT);brightT=setTimeout(()=>{lockBusy=lockBusy.then(()=>live.on?applyBright():0).catch(()=>{});},250);}
+$('bright').oninput=setBright;$('brightReset').onclick=()=>{$('bright').value=0;setBright();};
 async function startLive(){
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){$('liveStatus').textContent='No camera access in this browser (needs https or a local file in Chrome).';return;}
   $('liveStart').disabled=true;
@@ -1479,7 +1574,8 @@ async function startLive(){
   if(wantGPU()){const g=getGPU('L');if(g){try{g.alloc(W,H,0);g.setParams(readParams(live.fsUsed));g.first=true;live.mag=g;live.gpu=true;}catch(e){engInfo('GPU live mode failed ('+(e.message||e)+') — using the CPU engine.');}}}
   if(!live.gpu){live.mag=makeMag(W,H,ampMode);live.mag.setParams(readParams(live.fsUsed));}
   lOut=new Uint8ClampedArray(W*H*4);lImg=new ImageData(W,H);lTimes=[];lCount=0;
-  live.on=true;liveProbeReset();liveLayout();$('liveEmpty').classList.add('hide');
+  live.adv={};live.evCam=0;live.evBad=false;live.lockExp=null;
+  live.on=true;liveProbeReset();if(brightEV())setBright();else brightText();liveLayout();$('liveEmpty').classList.add('hide');
   $('liveStop').disabled=false;$('liveRec').disabled=!pickMime();$('camScan').disabled=false;
   camReport();
   if($('camLock').checked){const stream=live.stream;setTimeout(()=>{if(live.stream===stream&&$('camLock').checked)setLock();},2000);}
@@ -1528,11 +1624,11 @@ function liveLoop(){
   if(live.scanning){('requestVideoFrameCallback' in lv)?lv.requestVideoFrameCallback(liveLoop):requestAnimationFrame(liveLoop);return;}
   const next=()=>('requestVideoFrameCallback' in lv)?lv.requestVideoFrameCallback(liveLoop):requestAnimationFrame(liveLoop);
   const now=performance.now();lTimes.push(now);if(lTimes.length>40)lTimes.shift();
-  const {W,H}=live;let src=null;
+  const {W,H}=live,cam=camSource();let src=null;
   if(live.gpu){
-    GPUL.uploadVideo(lv);GPUL.step(-1);lctx.drawImage(GPUL.render({view:live.view,layer:-1,side:live.view==='side',vert:live.vert}),0,0);
-    if(probes.length){pctx.drawImage(lv,0,0,W,H);src=pctx.getImageData(0,0,W,H).data;}
-  }else{pctx.drawImage(lv,0,0,W,H);src=pctx.getImageData(0,0,W,H).data;live.mag.process(src,lOut);}
+    GPUL.uploadVideo(cam);GPUL.step(-1);lctx.drawImage(GPUL.render({view:live.view,layer:-1,side:live.view==='side',vert:live.vert}),0,0);
+    if(probes.length){pctx.drawImage(cam,0,0,W,H);src=pctx.getImageData(0,0,W,H).data;}
+  }else{pctx.drawImage(cam,0,0,W,H);src=pctx.getImageData(0,0,W,H).data;live.mag.process(src,lOut);}
   if(live.gpu){}
   else if(live.view==='motion'){const d=lImg.data;for(let j=0;j<d.length;j+=4){d[j]=128+lOut[j]-src[j];d[j+1]=128+lOut[j+1]-src[j+1];d[j+2]=128+lOut[j+2]-src[j+2];d[j+3]=255;}lctx.putImageData(lImg,0,0);}
   else if(live.view==='side'){lImg.data.set(src);lctx.putImageData(lImg,0,0);lImg.data.set(lOut);const v=live.vert;lctx.putImageData(lImg,v?0:W,v?H:0);}

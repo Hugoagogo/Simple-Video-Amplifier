@@ -12,10 +12,10 @@ Everything runs in the browser. Videos are processed on your own device and neve
 - **GPU processing (WebGL2):** frames are stored in video memory and amplified as they play, so setting changes apply instantly. There's a cache of amplified frames, and jumps only re-run the short stretch of video the filter needs. A CPU engine is used automatically when no suitable GPU is available.
 - **Fast loading:** MP4/MOV files are decoded directly with WebCodecs. Otherwise the page falls back to seeking the video element.
 - **Rotation:** handles the rotation flags phones and GoPros write into files, plus manual rotation.
-- **Frequency finder:** a whole-clip spectrum, plus up to 6 **probes** you place on the image. Probes measure local movement in pixels (amplitude, direction and frequency) or local colour change.
+- **Frequency finder:** a whole-clip spectrum, plus up to 6 **probes** you place on the image. Probes measure local movement in pixels (amplitude, direction and frequency) or local colour change. Each probe can show its strongest peak (frequency and size) next to it on the video, either within the amplified band or over the whole range.
 - **Plots:** frequency (shape or real amplitude), amplitude vs time, peak frequency vs time, and a spectrogram.
 - **Views:** amplified, original, side by side (it picks the best layout for the screen) and difference. Results can be saved as video.
-- **Live camera mode:** works with webcams and phone cameras. It has camera, resolution and frame-rate selection, a camera mode scan, exposure/focus/white-balance lock where supported, and live probes.
+- **Live camera mode:** works with webcams and phone cameras. It has camera, resolution and frame-rate selection, a camera mode scan, exposure/focus/white-balance lock where supported, a brightness slider, and live probes.
 
 ## Using it
 
