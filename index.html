@@ -157,6 +157,7 @@ a.dl{color:var(--acc);font-weight:600}
           <div id="camModes" class="views" style="margin-top:8px"></div>
           <p class="hint" id="camModeInfo"></p>
           <label class="chk"><input type="checkbox" id="camLock" checked> Lock exposure, focus &amp; white balance after 2 s (where the camera allows)</label>
+          <label class="chk"><input type="checkbox" id="camFast"> Keep the frame rate up in dim light (noisier picture)</label>
           <p class="hint" id="camInfo">Settings are requests: the camera picks its nearest supported mode, shown here once started. Processing speed, not the camera, often limits the live frame rate — lower the processing width if it can't keep up.</p>
         </section>
       <section class="card" id="srcCard">
@@ -456,8 +457,8 @@ class GLEngine{
     if(!gl)throw new Error('WebGL2 is not available');
     this.cv=cv;this.gl=gl;this.mode='motion';this.first=true;this.need=true;this.cur=-1;this.lost=false;
     let fmt=null;
-    if(gl.getExtension('EXT_color_buffer_float'))fmt={i:gl.RGBA32F,t:gl.FLOAT,bytes:16,name:'32-bit float'};
-    else if(gl.getExtension('EXT_color_buffer_half_float'))fmt={i:gl.RGBA16F,t:gl.HALF_FLOAT,bytes:8,name:'16-bit float'};
+    if(gl.getExtension('EXT_color_buffer_float'))fmt={i:gl.RGBA32F,t:gl.FLOAT,bytes:16,one:gl.R32F,name:'32-bit float'};
+    else if(gl.getExtension('EXT_color_buffer_half_float'))fmt={i:gl.RGBA16F,t:gl.HALF_FLOAT,bytes:8,one:gl.R16F,name:'16-bit float'};
     if(!fmt)throw new Error('this GPU cannot render to float textures');
     this.fmt=fmt;this.fb=gl.createFramebuffer();
     const t=this.tex(4,4);gl.bindFramebuffer(gl.FRAMEBUFFER,this.fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);
@@ -481,7 +482,7 @@ class GLEngine{
   }
   shader(type,src){const gl=this.gl,s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);
     if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error('GPU shader compile failed: '+gl.getShaderInfoLog(s));return s;}
-  tex(w,h){const gl=this.gl,t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texStorage2D(gl.TEXTURE_2D,1,this.fmt.i,w,h);
+  tex(w,h,i){const gl=this.gl,t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texStorage2D(gl.TEXTURE_2D,1,i||this.fmt.i,w,h);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);return t;}
   loc(p,n){const k=p.__id||(p.__id=Math.random());let m=this.U.get(p);if(!m){m={};this.U.set(p,m);}if(!(n in m))m[n]=this.gl.getUniformLocation(p,n);return m[n];}
@@ -527,7 +528,12 @@ class GLEngine{
     this.pass(this.P.out,{arr:t,layer:l},this.W,this.H,{layer:['i',i%this.maxLayers],srcV:['i',0],useD:['i',this.D?1:0],colour:['i',this.mode==='colour'?1:0],
       view:['i',0],useC:['i',0],cLayer:['i',0],flip:['i',0],lod:['f',0],off:['i2',[0,0]],sz:['i2',[this.W,this.H]]},
       {F:[gl.TEXTURE_2D_ARRAY,this.arrays[Math.floor(i/this.maxLayers)]],C:[gl.TEXTURE_2D_ARRAY,this.dA],V:[gl.TEXTURE_2D,this.vtex],D:[gl.TEXTURE_2D,this.D||this.d2]});}
-  free(){const gl=this.gl;this.cacheReset(true);for(const L of this.levels){for(const k of ['G','B','Y','E'])gl.deleteTexture(L[k]);for(const s of L.z)for(const pp of s)for(const t of pp)gl.deleteTexture(t);}
+  // Working textures. Motion mode only filters brightness, so one channel is enough: a quarter of the memory traffic.
+  allocLevels(){const f=this.lvMode==='colour'?this.fmt.i:this.fmt.one;
+    this.levels=this.sizes.map(([a,b])=>({G:this.tex(a,b,f),B:this.tex(a,b,f),Y:this.tex(a,b,f),E:this.tex(a,b,f),
+      z:[0,1].map(()=>[0,1].map(()=>[this.tex(a,b,f),this.tex(a,b,f)])),zc:[0,0],F:null}));}
+  freeLevels(){const gl=this.gl;for(const L of this.levels){for(const k of ['G','B','Y','E'])gl.deleteTexture(L[k]);for(const s of L.z)for(const pp of s)for(const t of pp)gl.deleteTexture(t);}this.levels=[];this.D=null;}
+  free(){const gl=this.gl;this.cacheReset(true);this.patchReset();this.freeLevels();
     for(const a of this.arrays)gl.deleteTexture(a);this.levels=[];this.arrays=[];this.n=0;}
   // Working memory in bytes for a W×H pyramid, and frame storage for n frames.
   static estimate(W,H,n,bytes){let px=0,w=W,h=H;for(let k=0;k<10;k++){px+=w*h;if(w<=2&&h<=2)break;w=Math.ceil(w/2);h=Math.ceil(h/2);}return{work:px*12*(bytes||16),frames:W*H*4*n};}
@@ -537,8 +543,7 @@ class GLEngine{
     this.W=W;this.H=H;this.sizes=[];let w=W,h=H;
     for(let k=0;k<10;k++){this.sizes.push([w,h]);if(w<=2&&h<=2)break;w=Math.ceil(w/2);h=Math.ceil(h/2);}
     while(gl.getError()!==gl.NO_ERROR){}
-    this.levels=this.sizes.map(([a,b])=>({G:this.tex(a,b),B:this.tex(a,b),Y:this.tex(a,b),E:this.tex(a,b),
-      z:[0,1].map(()=>[0,1].map(()=>[this.tex(a,b),this.tex(a,b)])),zc:[0,0],F:null}));
+    this.lvMode=this.mode;this.allocLevels();
     this.n=n;for(let b=0;b<n;b+=this.maxLayers){const c=Math.min(this.maxLayers,n-b),t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D_ARRAY,t);
       gl.texStorage3D(gl.TEXTURE_2D_ARRAY,1,gl.RGBA8,W,H,c);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MAG_FILTER,gl.NEAREST);this.arrays.push(t);}
@@ -548,11 +553,45 @@ class GLEngine{
   upload(i,data){const gl=this.gl,a=this.arrays[Math.floor(i/this.maxLayers)];gl.bindTexture(gl.TEXTURE_2D_ARRAY,a);gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
     gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,i%this.maxLayers,this.W,this.H,1,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(data.buffer,data.byteOffset,data.length));}
   uploadVideo(v){const gl=this.gl;gl.bindTexture(gl.TEXTURE_2D,this.vtex);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
-    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,v);gl.generateMipmap(gl.TEXTURE_2D);
-    this.lod=Math.max(0,Math.log2((v.videoWidth||this.W)/this.W));}
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,v);
+    this.lod=Math.max(0,Math.log2((v.videoWidth||this.W)/this.W));const mip=this.lod>0;
+    if(mip!==this.mip){this.mip=mip;gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,mip?gl.LINEAR_MIPMAP_LINEAR:gl.LINEAR);}
+    if(mip)gl.generateMipmap(gl.TEXTURE_2D);}
+  /* Read small patches of the live frame without stalling: they are drawn into one small texture, copied to a buffer,
+     and collected a frame or so later by patchPoll. rects: [{x0,y0,w,h}]; cb(bytes, stride in px, row offsets). */
+  patchRequest(rects,cb){
+    const gl=this.gl,aw=Math.max(...rects.map(r=>r.w)),rows=[];let ah=0;for(const r of rects){rows.push(ah);ah+=r.h;}
+    if(!this.pt||this.ptW!==aw||this.ptH!==ah){gl.deleteTexture(this.pt||null);this.pt=this.tex(aw,ah,gl.RGBA8);this.ptW=aw;this.ptH=ah;}
+    gl.enable(gl.SCISSOR_TEST);
+    rects.forEach((r,i)=>{gl.scissor(0,rows[i],r.w,r.h);
+      this.pass(this.P.out,[this.pt],aw,ah,{layer:['i',0],srcV:['i',1],useD:['i',0],colour:['i',0],view:['i',1],useC:['i',0],cLayer:['i',0],flip:['i',0],
+        lod:['f',this.lod],off:['i2',[-r.x0,rows[i]-r.y0]],sz:['i2',[this.W,this.H]]},
+        {F:[gl.TEXTURE_2D_ARRAY,this.dA],C:[gl.TEXTURE_2D_ARRAY,this.dA],V:[gl.TEXTURE_2D,this.vtex],D:[gl.TEXTURE_2D,this.d2]});});
+    gl.disable(gl.SCISSOR_TEST);
+    const n=aw*ah*4,b={n,buf:gl.createBuffer()};gl.bindBuffer(gl.PIXEL_PACK_BUFFER,b.buf);gl.bufferData(gl.PIXEL_PACK_BUFFER,n,gl.STREAM_READ);
+    gl.readBuffer(gl.COLOR_ATTACHMENT0);gl.readPixels(0,0,aw,ah,gl.RGBA,gl.UNSIGNED_BYTE,0);gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null);
+    this.pend.push({b,sync:gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0),aw,rows,cb});
+  }
+  // Hand over finished patches in order. No frame may be skipped, so if too many are waiting, block for the oldest.
+  patchPoll(){const gl=this.gl;
+    while(this.pend.length){const q=this.pend[0];
+      if(this.pend.length<=4&&gl.getSyncParameter(q.sync,gl.SYNC_STATUS)!==gl.SIGNALED)break;
+      this.pend.shift();gl.deleteSync(q.sync);const d=new Uint8Array(q.b.n);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER,q.b.buf);gl.getBufferSubData(gl.PIXEL_PACK_BUFFER,0,d);gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null);
+      gl.deleteBuffer(q.b.buf);
+      q.cb(d,q.aw,q.rows);}
+  }
+  patchReset(){const gl=this.gl;for(const q of this.pend||[]){gl.deleteSync(q.sync);gl.deleteBuffer(q.b.buf);}this.pend=[];}
+  // GPU time of the work between timerStart and timerEnd, sampled one frame at a time where the browser allows it.
+  timerStart(){const gl=this.gl;if(this.tx===undefined)this.tx=gl.getExtension('EXT_disjoint_timer_query_webgl2');if(!this.tx)return;
+    if(this.tq){if(!gl.getQueryParameter(this.tq,gl.QUERY_RESULT_AVAILABLE))return;
+      if(!gl.getParameter(this.tx.GPU_DISJOINT_EXT))this.gpuMs=gl.getQueryParameter(this.tq,gl.QUERY_RESULT)/1e6;gl.deleteQuery(this.tq);}
+    this.tq=gl.createQuery();gl.beginQuery(this.tx.TIME_ELAPSED_EXT,this.tq);this.tOn=true;}
+  timerEnd(){if(this.tOn){this.gl.endQuery(this.tx.TIME_ELAPSED_EXT);this.tOn=false;}}
   // Same parameter logic as the CPU Magnifier / ColorMagnifier.
   setParams(p){
     Object.assign(this,designBP(p.fs,p.fLow,p.fHigh));this.mode=p.mode;this.sections=p.sections;
+    if(this.levels.length&&this.lvMode!==p.mode){this.freeLevels();this.lvMode=p.mode;this.allocLevels();this.first=true;}
     const W=this.W,H=this.H;
     if(p.mode==='motion'){
       const L=Math.min(this.sizes.length,Math.max(2,Math.min(8,Math.floor(Math.log2(Math.min(W,H)))-2)));this.L=L;this.amps=[];
@@ -1220,22 +1259,30 @@ function analyseProbe(pr){
 }
 /* Live probes: each keeps a rolling history of its patch; results refresh about once a second. */
 function liveProbeReset(){for(const p of probes){p.live=null;p.res=null;}}
+function liveProbePush(Lv,g,a){const cap=Math.max(16,Math.round(+$('probeWin').value*live.fsUsed));
+  Lv.g.push(g);Lv.buf.push(a);while(Lv.buf.length>cap){Lv.buf.shift();Lv.g.shift();}}
+// src: the frame's pixels (CPU engine), or null to fetch just the probe patches from the GPU.
 function liveProbeFeed(src){
-  const {W,H}=live,cap=Math.max(16,Math.round(+$('probeWin').value*live.fsUsed)),R=probeRadius(W,H);
+  const {W,H}=live,R=probeRadius(W,H),on=[];
   for(const p of probes){
     if(!p.live||p.live.W!==W||p.live.H!==H||p.live.R!==R){const r=probeROI(p,W,H);p.live={r,W,H,R,buf:[],g:[]};}
-    const Lv=p.live;if(Lv.r.w<3||Lv.r.h<3)continue;
-    const a=new Float32Array(Lv.r.m);Lv.g.push(roiLum(src,W,Lv.r,a));Lv.buf.push(a);
-    while(Lv.buf.length>cap){Lv.buf.shift();Lv.g.shift();}
+    if(p.live.r.w>=3&&p.live.r.h>=3)on.push([p,p.live]);
   }
+  if(src){for(const [,Lv] of on){const a=new Float32Array(Lv.r.m);liveProbePush(Lv,roiLum(src,W,Lv.r,a),a);}return;}
+  if(on.length)GPUL.patchRequest(on.map(o=>o[1].r),(d,aw,rows)=>on.forEach(([p,Lv],i)=>{
+    if(p.live!==Lv)return; // history was reset while this frame was on its way
+    const r=Lv.r,a=new Float32Array(r.m);liveProbePush(Lv,roiLum(d.subarray(rows[i]*aw*4),aw,{x0:0,y0:0,x1:r.w-1,y1:r.h-1,m:r.m},a),a);}));
 }
-function liveProbeUpdate(){
-  for(const p of probes){const Lv=p.live;
-    if(!Lv||Lv.buf.length<16){p.res=null;continue;}
-    const n=Lv.buf.length,m=Lv.r.m,L=new Float32Array(n*m);Lv.buf.forEach((a,t)=>L.set(a,t*m));
-    p.res=probeFromStack(L,Float64Array.from(Lv.g),n,Lv.r,ampMode);if(p.res)p.res.fs=live.fsUsed;
-  }
-  renderProbes();
+// Refresh results about once a second, one probe per frame so that no single frame is held up by all of them.
+function liveProbeTick(now){
+  if(!live.probeQ||!live.probeQ.length){if(now-(live.lastProbe||0)<=1000)return;live.lastProbe=now;live.probeQ=[...probes];}
+  const p=live.probeQ.shift();if(p&&probes.includes(p))liveProbeCalc(p);
+  if(!live.probeQ.length)renderProbes();
+}
+function liveProbeCalc(p){
+  const Lv=p.live;if(!Lv||Lv.buf.length<16){p.res=null;return;}
+  const n=Lv.buf.length,m=Lv.r.m,L=new Float32Array(n*m);Lv.buf.forEach((a,t)=>L.set(a,t*m));
+  p.res=probeFromStack(L,Float64Array.from(Lv.g),n,Lv.r,ampMode);if(p.res)p.res.fs=live.fsUsed;
 }
 function computeProbes(){
   if(isLive()){liveProbeReset();renderProbes();return;}
@@ -1447,7 +1494,7 @@ const live={adv:{},evCam:0,evBad:false,lockExp:null,on:false,stream:null,mag:nul
 const lv=document.createElement('video');lv.playsInline=true;lv.muted=true;
 const lc=$('liveOut'),lctx=lc.getContext('2d');
 const pc=document.createElement('canvas'),pctx=pc.getContext('2d',{willReadFrequently:true});
-let lOut=null,lImg=null,lTimes=[],lCount=0;
+let lOut=null,lImg=null,lTimes=[],lCam=[],lMs=0,lCount=0;
 function camConstraints(){
   const id=$('camSel').value,res=$('camRes').value,fps=+$('camFps').value,v={};
   if(id)v.deviceId={exact:id};else v.facingMode={ideal:live.facing};
@@ -1514,6 +1561,10 @@ async function lockCam(){
         if(et===e0&&iso===i0)break;
       }
     }catch(e){}
+    // Dim light: auto exposure may hold each frame longer than the frame rate allows. If asked, keep the short exposure
+    // and let camSource() brighten the picture by what was lost.
+    if(!ok&&!gone()&&$('camFast').checked&&ct&&adv.exposureMode==='manual'){
+      const b=camBrightness();if(b>4&&b>base*0.12&&b<base){live.evCam+=2.2*Math.log2(b/base);ok=true;}}
     if(ok){done.push('exposure');live.lockExp={et,iso,ct,ci,tMax,ev:live.evCam};}else if(!gone()){await undo('exposureMode',['exposureTime','iso']);auto.push('exposure');}
   }
   if(gone())return'';
@@ -1528,7 +1579,10 @@ async function unlockCam(){
 let lockBusy=Promise.resolve();
 function setLock(){lockBusy=lockBusy.then(async()=>{const stream=live.stream;if(!live.on||!stream)return;
   const m=$('camLock').checked?await lockCam():await unlockCam();if(live.stream!==stream)return;if(brightEV()&&!live.lockExp)await sleep(700);await applyBright();if(live.stream!==stream)return;camReport(m);if(live.mag)live.mag.first=true;}).catch(()=>{});}
-$('camLock').addEventListener('change',setLock);
+$('camLock').addEventListener('change',()=>{if(!$('camLock').checked)$('camFast').checked=false;setLock();});
+$('camFast').addEventListener('change',()=>{$('camLock').checked=true;
+  // Go back to auto first, so the lock starts from the brightness that auto exposure chooses.
+  lockBusy=lockBusy.then(async()=>{if(live.on&&live.stream){await unlockCam();await sleep(1200);}}).catch(()=>{});setLock();});
 /* Brightness slider, in stops (EV). The camera's own exposure is used as far as it goes: exposure time and ISO when
    exposure is locked, exposure compensation when it is on auto. live.evCam is what the camera contributes; the rest is
    made up by scaling the picture in camSource(). */
@@ -1594,7 +1648,7 @@ async function startLive(){
   live.gpu=false;
   if(wantGPU()){const g=getGPU('L');if(g){try{g.alloc(W,H,0);g.setParams(readParams(live.fsUsed));g.first=true;live.mag=g;live.gpu=true;}catch(e){engInfo('GPU live mode failed ('+(e.message||e)+') — using the CPU engine.');}}}
   if(!live.gpu){live.mag=makeMag(W,H,ampMode);live.mag.setParams(readParams(live.fsUsed));}
-  lOut=new Uint8ClampedArray(W*H*4);lImg=new ImageData(W,H);lTimes=[];lCount=0;
+  lOut=new Uint8ClampedArray(W*H*4);lImg=new ImageData(W,H);lTimes=[];lCam=[];lMs=0;lCount=0;
   live.adv={};live.evCam=0;live.evBad=false;live.lockExp=null;
   live.on=true;liveProbeReset();if(brightEV())setBright();else brightText();liveLayout();$('liveEmpty').classList.add('hide');
   $('liveStop').disabled=false;$('liveRec').disabled=!pickMime();$('camScan').disabled=false;
@@ -1640,15 +1694,27 @@ $('camModes').onclick=e=>{const b=e.target.closest('button');if(!b)return;
   [...$('camModes').children].forEach(x=>x.classList.toggle('on',x===b));restartLive();};
 ['camSel','camRes','camFps','lpw'].forEach(id=>$(id).addEventListener('change',restartLive));
 function liveLayout(){const {W,H}=live;if(!W)return;const side=live.view==='side',vert=live.vert=stackVertical(W,H,lc.parentElement);lc.width=side&&!vert?W*2:W;lc.height=side&&vert?H*2:H;fitCanvas(lc);}
-function liveLoop(){
+// Frames the camera has really delivered so far (it can send fewer than it reports, for example in dim light).
+function camFrames(meta){const t=live.stream&&live.stream.getVideoTracks()[0],st=t&&t.stats;
+  return st&&st.deliveredFrames!=null?st.deliveredFrames:meta&&meta.presentedFrames!=null?meta.presentedFrames:null;}
+function canFast(){try{const c=live.stream.getVideoTracks()[0].getCapabilities();return!!(c.exposureTime&&c.exposureTime.max&&c.exposureMode.includes('manual'));}catch(e){return false;}}
+function liveReport(fps,camFps,ms){
+  const soft=live.gpu&&/swiftshader|llvmpipe|basic render|software/i.test(GPUL.renderer),nom=live.camFps,cam=camFps||nom;let why='';
+  if(soft)why=' — the browser is not using your graphics card: turn on hardware (graphics) acceleration in its settings';
+  else if(cam&&fps<cam*0.85)why=` — can't keep up with the camera's ${cam.toFixed(0)} fps, lower the processing width`;
+  else if(camFps&&nom&&camFps<nom*0.85)why=` — the camera is only sending ${camFps.toFixed(0)} fps, not the ${nom} it reports: ${canFast()&&!$('camFast').checked?'try "Keep the frame rate up in dim light", more light':'try more light'} or a lower camera resolution`;
+  const work=[ms!=null?`${ms.toFixed(1)} ms page`:'',live.gpu&&GPUL.gpuMs!=null?`${GPUL.gpuMs.toFixed(1)} ms GPU`:''].filter(Boolean).join(' + ');
+  return`${live.gpu?'GPU':'CPU'} · processing ${live.W}×${live.H} at ${fps.toFixed(1)} fps${why}${work?` · work per frame: ${work}`:''}`;
+}
+function liveLoop(_,meta){
   if(!live.on)return;
   if(live.scanning){('requestVideoFrameCallback' in lv)?lv.requestVideoFrameCallback(liveLoop):requestAnimationFrame(liveLoop);return;}
   const next=()=>('requestVideoFrameCallback' in lv)?lv.requestVideoFrameCallback(liveLoop):requestAnimationFrame(liveLoop);
   const now=performance.now();lTimes.push(now);if(lTimes.length>40)lTimes.shift();
+  lCam.push(camFrames(meta));if(lCam.length>40)lCam.shift();
   const {W,H}=live,cam=camSource();let src=null;
   if(live.gpu){
-    GPUL.uploadVideo(cam);GPUL.step(-1);lctx.drawImage(GPUL.render({view:live.view,layer:-1,side:live.view==='side',vert:live.vert}),0,0);
-    if(probes.length){pctx.drawImage(cam,0,0,W,H);src=pctx.getImageData(0,0,W,H).data;}
+    GPUL.patchPoll();GPUL.timerStart();GPUL.uploadVideo(cam);GPUL.step(-1);const cv=GPUL.render({view:live.view,layer:-1,side:live.view==='side',vert:live.vert});GPUL.timerEnd();lctx.drawImage(cv,0,0);
   }else{pctx.drawImage(cam,0,0,W,H);src=pctx.getImageData(0,0,W,H).data;live.mag.process(src,lOut);}
   if(live.gpu){}
   else if(live.view==='motion'){const d=lImg.data;for(let j=0;j<d.length;j+=4){d[j]=128+lOut[j]-src[j];d[j+1]=128+lOut[j+1]-src[j+1];d[j+2]=128+lOut[j+2]-src[j+2];d[j+3]=255;}lctx.putImageData(lImg,0,0);}
@@ -1656,12 +1722,13 @@ function liveLoop(){
   else{lImg.data.set(lOut);lctx.putImageData(lImg,0,0);}
   if(probes.length){
     if(live.view==='side'){drawProbes(lctx,0,0,W,H);drawProbes(lctx,live.vert?0:W,live.vert?H:0,W,H);}else drawProbes(lctx,0,0,W,H);
-    liveProbeFeed(src);if(now-(live.lastProbe||0)>1000){live.lastProbe=now;liveProbeUpdate();}
+    liveProbeFeed(src);liveProbeTick(now);
   }
+  const ms=performance.now()-now;lMs=lMs?lMs*0.93+ms*0.07:ms;
   if(++lCount%30===0&&lTimes.length>10){
-    const fps=(lTimes.length-1)/((lTimes[lTimes.length-1]-lTimes[0])/1000);
+    const n=lTimes.length-1,dt=(lTimes[n]-lTimes[0])/1000,fps=n/dt,c0=lCam[0],c1=lCam[n],camFps=c0!=null&&c1!=null&&c1>c0?(c1-c0)/dt:0;
     if(Math.abs(fps-live.fsUsed)/live.fsUsed>0.08){live.fsUsed=Math.round(fps*10)/10;live.mag.setParams(readParams(live.fsUsed));live.mag.first=true;checkNyq();}
-    $('liveStatus').textContent=`${live.gpu?'GPU':'CPU'} · processing ${W}×${H} at ${fps.toFixed(1)} fps${live.camFps&&fps<live.camFps*0.85?` (camera ${live.camFps} fps — can't keep up, lower processing width)`:''} · band ${live.mag.band[0].toFixed(2)}–${live.mag.band[1].toFixed(2)} Hz${live.rec?' · REC':''}`;
+    $('liveStatus').textContent=`${liveReport(fps,camFps,lMs)} · band ${live.mag.band[0].toFixed(2)}–${live.mag.band[1].toFixed(2)} Hz${live.rec?' · REC':''}`;
   }
   next();
 }
