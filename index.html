@@ -64,7 +64,16 @@ a.dl{color:var(--acc);font-weight:600}
 .prow i{width:12px;height:12px;border-radius:50%;flex:none}.prow b{font-family:"IBM Plex Mono",monospace}
 .prow span{color:var(--mute);font:500 13px "IBM Plex Mono",monospace}
 .prow button{min-height:36px;padding:0 10px;font-size:13px}
-#prev,#out{cursor:crosshair}
+#prev,#out,#liveOut{cursor:crosshair}
+/* Live mode: plots beside the picture; on narrow screens, below it with the picture pinned while they scroll. */
+#liveView{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(320px,1fr);gap:16px;align-items:start}
+#livePlots .card{margin:0;display:flex;flex-direction:column}#livePlots .card>.hint{order:9}#livePlots .card>.hint+select{margin-top:0}
+#livePlots #specFig{height:clamp(170px,32vh,380px)}#livePlots #traceFig{height:clamp(110px,18vh,220px)!important}
+@media(max-width:759px){
+  #liveView{display:block}#liveMain{display:contents}#livePlots{margin-top:12px}
+  #liveView .screen{position:sticky;top:0;z-index:5;min-height:0}#liveView .screen canvas{max-height:42vh}
+  #livePlots #specFig{height:170px}#livePlots #traceFig{height:110px!important}
+}
 .fname{font-size:13px;color:var(--mute);overflow-wrap:anywhere}
 </style>
 </head>
@@ -113,6 +122,7 @@ a.dl{color:var(--acc);font-weight:600}
       </section>
       <!-- LIVE MODE VIEWER -->
       <section id="liveView" class="hide">
+       <div id="liveMain">
         <div class="screen"><canvas id="liveOut"></canvas><div class="empty" id="liveEmpty">Press Start camera. Put the phone on a tripod — any hand shake gets amplified too.</div></div>
         <div class="views" id="liveViews">
           <button data-v="amp" class="on">Amplified</button><button data-v="side">Side by side</button><button data-v="motion">Difference</button>
@@ -126,7 +136,13 @@ a.dl{color:var(--acc);font-weight:600}
           <button id="liveFlip">Flip camera</button>
           <button id="liveRec" disabled>Record</button>
         </div>
-        <div class="card" style="margin:12px 0 0">
+        <div class="status" id="liveStatus"></div>
+       </div>
+       <div id="livePlots"></div>
+      </section>
+  </div>
+  <div class="cards">
+      <section class="card hide" id="camCard">
           <h2>Camera settings</h2>
           <div class="row">
             <div><label class="f" for="camSel">Camera</label><select id="camSel"><option value="">Default / rear</option></select></div>
@@ -141,11 +157,7 @@ a.dl{color:var(--acc);font-weight:600}
           <p class="hint" id="camModeInfo"></p>
           <label class="chk"><input type="checkbox" id="camLock" checked> Lock exposure, focus &amp; white balance after 2 s (where the camera allows)</label>
           <p class="hint" id="camInfo">Settings are requests: the camera picks its nearest supported mode, shown here once started. Processing speed, not the camera, often limits the live frame rate — lower the processing width if it can't keep up.</p>
-        </div>
-        <div class="status" id="liveStatus"></div>
-      </section>
-  </div>
-  <div class="cards">
+        </section>
       <section class="card" id="srcCard">
         <h2>1 · Source clip</h2>
         <label class="pick" style="background:var(--bg);color:var(--ink);border:1px solid var(--line)">Choose video<input type="file" id="file" accept="video/*" class="vh"></label>
@@ -684,8 +696,11 @@ async function saveBlob(blob,name){
 function pickMime(){for(const m of['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm'])if(window.MediaRecorder&&MediaRecorder.isTypeSupported(m))return m;return '';}
 
 /* ================= tabs ================= */
-$('tabFile').onclick=()=>{$('tabFile').classList.add('on');$('tabLive').classList.remove('on');$('fileView').classList.remove('hide');$('liveView').classList.add('hide');$('srcCard').classList.remove('hide');$('specBtn').classList.remove('hide');$('probeWin').classList.add('hide');stopLive();computeProbes();};
-$('tabLive').onclick=()=>{$('tabLive').classList.add('on');$('tabFile').classList.remove('on');$('liveView').classList.remove('hide');$('fileView').classList.add('hide');$('srcCard').classList.add('hide');$('specBtn').classList.add('hide');$('probeWin').classList.remove('hide');pause();computeProbes();};
+// The plots card sits by the live picture in live mode, and among the settings cards in file mode.
+const specNext=$('specCard').nextElementSibling;
+function placePlots(on){$('camCard').classList.toggle('hide',!on);if(on)$('livePlots').append($('specCard'));else specNext.before($('specCard'));}
+$('tabFile').onclick=()=>{$('tabFile').classList.add('on');$('tabLive').classList.remove('on');$('fileView').classList.remove('hide');$('liveView').classList.add('hide');$('srcCard').classList.remove('hide');placePlots(false);$('specBtn').classList.remove('hide');$('probeWin').classList.add('hide');stopLive();computeProbes();};
+$('tabLive').onclick=()=>{$('tabLive').classList.add('on');$('tabFile').classList.remove('on');$('liveView').classList.remove('hide');$('fileView').classList.add('hide');$('srcCard').classList.add('hide');placePlots(true);$('specBtn').classList.add('hide');$('probeWin').classList.remove('hide');pause();computeProbes();};
 
 /* ================= file mode ================= */
 const vid=$('vid'),out=$('out'),octx=out.getContext('2d');
@@ -805,16 +820,19 @@ $('srcSeek').oninput=()=>{S.seekDrag=true;if(vid.duration)vid.currentTime=+$('sr
 $('srcSeek').onchange=()=>{S.seekDrag=false;};
 $('setStart').onclick=()=>{$('start').value=vid.currentTime.toFixed(2);memHint();$('lStatus').textContent=`Clip will start at ${vid.currentTime.toFixed(2)} s.`;};
 /* Fit to width: scale the canvas up to the available width (limited by the screen height). */
+const narrow=matchMedia('(max-width:759px)');
+// Share of the window height a picture may use. In live mode it leaves room for the plots.
+const screenShare=box=>document.fullscreenElement===box?1:box===lc.parentElement?(narrow.matches?0.42:0.7):0.82;
 function fitCanvas(c){
   const fit=document.querySelector('.fitChk').checked,box=c.parentElement;
   if(!fit||!c.width){c.style.width='';c.style.maxWidth='';return;}
   if(!box||!box.clientWidth)return; // hidden (other tab): leave as is
-  const fs=document.fullscreenElement===box,availW=box.clientWidth,availH=(fs?1:0.82)*innerHeight;
+  const availW=box.clientWidth,availH=screenShare(box)*innerHeight;
   c.style.maxWidth='none';c.style.width=Math.floor(Math.min(availW,availH*c.width/c.height))+'px';
 }
 /* Side by side: stack vertically or horizontally, whichever shows the pair larger in the space available. */
 function stackVertical(W,H,box){
-  const availW=box.clientWidth||innerWidth,availH=(document.fullscreenElement===box?1:0.82)*innerHeight;
+  const availW=box.clientWidth||innerWidth,availH=screenShare(box)*innerHeight;
   const sRow=Math.min(availW/(2*W),availH/H),sCol=Math.min(availW/W,availH/(2*H));
   return Math.abs(sCol-sRow)<1e-6?W>=H:sCol>sRow;
 }
