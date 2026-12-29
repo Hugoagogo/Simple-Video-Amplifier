@@ -1,0 +1,1525 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Motion Amplifier 2</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a bench instrument — terse, precise, practical.
+   IDEA: an oscilloscope front panel: a big screen, labelled knobs beneath.
+   PICTURE: the video viewer itself, at the top, with the spectrum trace.
+   COLOUR and TYPE: graphite panel, phosphor-green trace, amber band marker; IBM Plex.
+   LAYOUT: one column on phones; viewer left, controls right on wide screens. */
+:root{color-scheme:light dark;--bg:light-dark(#eef0ec,#14171a);--panel:light-dark(#ffffff,#1d2226);--ink:light-dark(#16191c,#e6ebe8);--mute:light-dark(#5b646b,#8d989f);--line:light-dark(#d5dad6,#2d353b);--acc:light-dark(#0a7d55,#39e09b);--amb:light-dark(#b86a00,#ffb547);--scr:#0b0e10}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+h1{font-size:clamp(26px,5vw,38px);line-height:1.05;margin:0 0 4px;text-wrap:balance}
+h2{font-size:17px;margin:0 0 10px}
+.wrap{max-width:2560px;margin:0 auto;padding:clamp(16px,3vw,32px) max(4vw,14px)}
+.sub{color:var(--mute);margin:0 0 18px;max-width:70ch}
+.tabs{display:flex;gap:6px;margin-bottom:14px}
+.tabs button{flex:1}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px;align-items:start;margin-top:16px}
+.cards .card{margin-bottom:0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
+.screen{background:var(--scr);border-radius:10px;overflow:hidden;display:flex;align-items:center;justify-content:center;min-height:220px;position:relative}
+.screen canvas{max-width:100%;max-height:82vh;display:block}
+.screen video.ghost{position:absolute;inset:0;width:100%;height:100%;opacity:0;pointer-events:none}
+.screen:fullscreen{background:#000}.screen:fullscreen canvas{max-height:100vh}
+.tline{display:flex;gap:10px;align-items:center}.tline input{flex:1}.tline span{font:500 13px "IBM Plex Mono",monospace;color:var(--mute);white-space:nowrap}
+.empty{color:#8d989f;padding:40px 20px;text-align:center;font-size:15px}
+label.f{display:block;font-size:14px;color:var(--mute);margin:10px 0 4px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.knob{display:grid;grid-template-columns:minmax(0,1fr) 84px;gap:10px;align-items:center}
+input[type=number],select{width:100%;font:16px "IBM Plex Mono",monospace;padding:9px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:44px}
+input[type=range]{width:100%;accent-color:var(--acc);height:44px}
+button{font:600 15px "IBM Plex Sans",sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button.go{background:var(--acc);border-color:var(--acc);color:#04130c}
+button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--amb);outline-offset:2px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.hint{font-size:13px;color:var(--mute);margin:6px 0 0}
+.prog{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:10px;display:none}
+.prog i{display:block;height:100%;width:0;background:var(--acc)}
+.status{font:500 13px "IBM Plex Mono",monospace;color:var(--mute);margin-top:8px;min-height:1.4em}
+.fig{position:relative;height:170px;background:var(--scr);border-radius:8px;margin-top:10px;touch-action:manipulation}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+.views{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.views button{flex:1 1 auto;min-height:40px;font-size:14px;padding:0 10px}
+details{margin-top:4px}summary{cursor:pointer;font-weight:600;min-height:32px}
+details p,details li{font-size:14px;color:var(--mute)}
+.hide{display:none!important}
+.chk{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--mute);margin-top:10px}
+.chk input{width:20px;height:20px}
+a.dl{color:var(--acc);font-weight:600}
+.vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;clip:rect(0 0 0 0)}
+.pick{display:inline-flex;align-items:center;justify-content:center;gap:8px;font:600 16px "IBM Plex Sans",sans-serif;min-height:48px;padding:0 22px;border-radius:10px;background:var(--acc);color:#04130c;cursor:pointer;margin:6px 0}
+.pick:focus-within{outline:2px solid var(--amb);outline-offset:2px}
+.empty .pick{margin-bottom:14px}
+.prow{display:grid;grid-template-columns:12px auto minmax(0,1fr) auto auto;align-items:center;gap:6px 10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+.prow i{width:12px;height:12px;border-radius:50%;flex:none}.prow b{font-family:"IBM Plex Mono",monospace}
+.prow span{color:var(--mute);font:500 13px "IBM Plex Mono",monospace}
+.prow button{min-height:36px;padding:0 10px;font-size:13px}
+#prev,#out{cursor:crosshair}
+.fname{font-size:13px;color:var(--mute);overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Motion Amplifier 2</h1>
+  <p class="sub">Eulerian video magnification for tiny movements (vibration, sway, breathing) and subtle colour changes (pulse, flushing). Load a clip shot on a tripod, find its frequency, then amplify that band. Runs on the GPU where available.</p>
+
+  <div class="tabs"><button id="tabFile" class="on">Video file</button><button id="tabLive">Live camera</button></div>
+
+  <div class="viewer">
+      <!-- FILE MODE VIEWER -->
+      <section id="fileView">
+        <div class="screen" id="screen">
+          <video id="vid" class="ghost hide" playsinline muted preload="auto"></video>
+          <canvas id="prev" class="hide"></canvas>
+          <canvas id="out" class="hide"></canvas>
+          <div class="empty" id="empty"><label class="pick" for="file">Choose video</label><br>Tip: phone on a tripod, steady light, 3–10 s clips.</div>
+        </div>
+        <div id="srcCtl" class="hide">
+          <div class="btns">
+            <button id="srcPlay">Play</button>
+            <select id="rot2" style="width:auto" aria-label="Rotate preview"><option value="auto">Rotate: auto</option><option value="0">Rotate: none</option><option value="90">Rotate 90° ↻</option><option value="180">Rotate 180°</option><option value="270">Rotate 90° ↺</option></select>
+            <button id="setStart">Start clip here</button>
+            <button class="fsBtn">Full screen</button>
+            <label class="chk" style="margin:0"><input type="checkbox" class="fitChk" checked> Fit to width</label>
+          </div>
+          <div class="tline"><input type="range" id="srcSeek" min="0" max="1000" value="0" aria-label="Source position"><span id="srcTime">0.00 s</span></div>
+        </div>
+        <div id="player" class="hide">
+          <div class="views" id="views">
+            <button data-v="amp" class="on">Amplified</button><button data-v="side">Side by side</button><button data-v="orig">Original</button><button data-v="motion">Difference</button>
+          </div>
+          <div class="btns">
+            <button id="playBtn">Pause</button>
+            <select id="speed" style="width:auto"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option></select>
+            <button id="exportBtn">Save video</button>
+            <button id="backBtn">Show source</button>
+            <label class="chk" style="margin:0"><input type="checkbox" id="loop" checked> Loop</label>
+            <button class="fsBtn">Full screen</button>
+            <label class="chk" style="margin:0"><input type="checkbox" class="fitChk" checked> Fit to width</label>
+          </div>
+          <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Frame">
+          <div class="status" id="pStatus"></div>
+        </div>
+      </section>
+      <!-- LIVE MODE VIEWER -->
+      <section id="liveView" class="hide">
+        <div class="screen"><canvas id="liveOut"></canvas><div class="empty" id="liveEmpty">Press Start camera. Put the phone on a tripod — any hand shake gets amplified too.</div></div>
+        <div class="views" id="liveViews">
+          <button data-v="amp" class="on">Amplified</button><button data-v="side">Side by side</button><button data-v="motion">Difference</button>
+        </div>
+        <div class="btns">
+          <button id="liveStart" class="go">Start camera</button>
+          <button id="liveStop" disabled>Stop</button>
+          <button id="liveFlip">Flip camera</button>
+          <button id="liveRec" disabled>Record</button>
+        </div>
+        <div class="card" style="margin:12px 0 0">
+          <h2>Camera settings</h2>
+          <div class="row">
+            <div><label class="f" for="camSel">Camera</label><select id="camSel"><option value="">Default / rear</option></select></div>
+            <div><label class="f" for="camRes">Resolution</label><select id="camRes">
+              <option value="640x480">640 × 480</option><option value="1280x720" selected>1280 × 720 (720p)</option><option value="1920x1080">1920 × 1080 (1080p)</option><option value="2560x1440">2560 × 1440</option><option value="3840x2160">3840 × 2160 (4K)</option><option value="0">Camera default</option></select></div>
+            <div><label class="f" for="camFps">Frame rate</label><select id="camFps">
+              <option value="15">15 fps</option><option value="24">24 fps</option><option value="30" selected>30 fps</option><option value="60">60 fps</option><option value="120">120 fps</option><option value="240">240 fps</option><option value="0">Camera default</option></select></div>
+            <div><label class="f" for="lpw">Processing width (px)</label><select id="lpw"><option>240</option><option selected>360</option><option>480</option><option>640</option><option>960</option><option>1280</option><option>1920</option></select></div>
+          </div>
+          <div class="btns" style="margin-top:8px"><button id="camScan" disabled>Find camera modes</button></div>
+          <div id="camModes" class="views" style="margin-top:8px"></div>
+          <p class="hint" id="camModeInfo"></p>
+          <label class="chk"><input type="checkbox" id="camLock" checked> Lock exposure, focus &amp; white balance after 2 s (where the camera allows)</label>
+          <p class="hint" id="camInfo">Settings are requests: the camera picks its nearest supported mode, shown here once started. Processing speed, not the camera, often limits the live frame rate — lower the processing width if it can't keep up.</p>
+        </div>
+        <div class="status" id="liveStatus"></div>
+      </section>
+  </div>
+  <div class="cards">
+      <section class="card" id="srcCard">
+        <h2>1 · Source clip</h2>
+        <label class="pick" style="background:var(--bg);color:var(--ink);border:1px solid var(--line)">Choose video<input type="file" id="file" accept="video/*" class="vh"></label>
+        <div class="fname" id="fname">No video chosen</div>
+        <div class="row">
+          <div><label class="f" for="start">Start (s)</label><input type="number" id="start" value="0" min="0" step="0.1"></div>
+          <div><label class="f" for="dur">Length (s)</label><input type="number" id="dur" value="6" min="0.5" step="0.5"></div>
+          <div><label class="f" for="sfps">Clip frame rate</label><input type="number" id="sfps" value="30" min="1" max="240" step="1"></div>
+          <div><label class="f" for="slow">Slow-mo factor</label><input type="number" id="slow" value="1" min="1" max="64" step="1"></div>
+        </div>
+        <div class="row">
+          <div><label class="f" for="pw">Processing width (px)</label>
+          <select id="pw"><option>240</option><option selected>360</option><option>480</option><option>640</option><option>720</option><option>960</option><option>1280</option><option>1920</option><option value="99999">Full source</option></select></div>
+          <div><label class="f" for="rot">Rotation</label>
+          <select id="rot"><option value="auto" selected>Auto (from file)</option><option value="0">None (as the browser shows it)</option><option value="90">90° ↻</option><option value="180">180°</option><option value="270">90° ↺</option></select></div>
+        </div>
+        <label class="chk"><input type="checkbox" id="swap"> Frames look stretched? Swap width/height</label>
+        <label class="chk"><input type="checkbox" id="fastLoad" checked> Fast loading (decode the file directly; MP4/MOV)</label>
+        <p class="hint" id="memHint">Slow-mo factor: if a 240 fps clip plays back at 30 fps, enter 8 so frequencies read in real-world Hz.</p>
+        <div class="btns"><button id="loadBtn" class="go" disabled>Load frames</button></div>
+        <div class="prog" id="lProg"><i></i></div>
+        <div class="status" id="lStatus"></div>
+      </section>
+      <section class="card">
+        <h2>2 · Amplification settings</h2>
+        <div class="tabs" id="modeTabs" style="margin-bottom:4px"><button data-m="motion" class="on">Motion</button><button data-m="colour">Colour</button></div>
+        <label class="f" for="preset">Preset</label>
+        <select id="preset">
+          <option value="">Custom</option>
+          <optgroup label="Motion">
+          <option value="motion,0.15,0.7,30,40">Breathing / slow sway (0.15–0.7 Hz)</option>
+          <option value="motion,0.8,2.5,15,16" selected>Pulse / gentle motion (0.8–2.5 Hz)</option>
+          <option value="motion,0.5,4,20,24">Structure / pipe sway (0.5–4 Hz)</option>
+          <option value="motion,5,13,30,20">Machine vibration, 30 fps clip (5–13 Hz)</option>
+          <option value="motion,20,60,30,20">Machine vibration, slow-mo (20–60 Hz)</option>
+          </optgroup>
+          <optgroup label="Colour">
+          <option value="colour,0.8,1.4,60,0">Heart rate in skin (48–84 bpm)</option>
+          <option value="colour,1.2,2.2,60,0">Faster pulse (72–132 bpm)</option>
+          <option value="colour,0.1,0.5,40,0">Slow colour/brightness drift (0.1–0.5 Hz)</option>
+          </optgroup>
+        </select>
+        <div class="row">
+          <div><label class="f" for="fl">Low cut (Hz)</label><input type="number" id="fl" value="0.8" min="0.01" step="0.05"></div>
+          <div><label class="f" for="fh">High cut (Hz)</label><input type="number" id="fh" value="2.5" min="0.02" step="0.05"></div>
+        </div>
+        <label class="f" for="alphaR">Amplification α</label>
+        <div class="knob"><input type="range" id="alphaR" min="1" max="200" value="15"><input type="number" id="alpha" min="1" max="500" value="15"></div>
+        <div id="motionOpts">
+        <label class="f" for="lamR">Spatial cutoff λc (px) — higher = fewer artefacts</label>
+        <div class="knob"><input type="range" id="lamR" min="2" max="120" value="16"><input type="number" id="lam" min="1" max="400" value="16"></div>
+        </div>
+        <div id="colourOpts" class="hide">
+        <label class="f" for="clevel">Spatial averaging — more = smoother, less noise</label>
+        <select id="clevel"><option value="0" selected>Auto</option><option value="2">Light (÷4)</option><option value="3">Medium (÷8)</option><option value="4">Strong (÷16)</option><option value="5">Very strong (÷32)</option><option value="6">Maximum (÷64)</option></select>
+        <label class="f" for="chromR">Colour (chroma) strength — 0 = brightness only</label>
+        <div class="knob"><input type="range" id="chromR" min="0" max="1" step="0.05" value="1"><input type="number" id="chrom" min="0" max="1" step="0.05" value="1"></div>
+        </div>
+        <label class="f" for="order">Band filter</label>
+        <select id="order"><option value="1">Gentle (2nd order)</option><option value="2" selected>Sharp (4th order)</option></select>
+        <label class="chk" id="fineRow"><input type="checkbox" id="fine"> Include finest detail level (more effect, more noise)</label>
+        <label class="f" for="engine">Processing engine</label>
+        <select id="engine"><option value="auto" selected>Auto — GPU if available</option><option value="gpu">GPU (WebGL2)</option><option value="cpu">CPU (version 1 engine)</option></select>
+        <p class="hint" id="engInfo">Checking GPU…</p>
+        <label class="f" for="cacheSel">GPU cache for amplified frames</label>
+        <select id="cacheSel"><option value="auto" selected>Auto</option><option value="0">Off — always recalculate</option><option value="256">256 MB</option><option value="512">512 MB</option><option value="1024">1 GB</option><option value="2048">2 GB</option><option value="4096">4 GB</option><option value="8192">8 GB</option></select>
+        <div class="btns"><button id="magBtn" class="go" disabled>Magnify</button><button id="benchBtn" class="hide">Benchmark GPU</button></div>
+        <div class="prog" id="mProg"><i></i></div>
+        <div class="status" id="mStatus"></div>
+      </section>
+      <section class="card" id="specCard">
+        <h2>Frequency finder &amp; probes</h2>
+        <p class="hint" style="margin-top:0">Green = whole clip (file mode). Tap the video, or the live image, to drop a probe (up to 6), tap it again to remove it. Choose what to plot below; tap a peak (or a frequency on the time plots) to centre the band there. Amber = current band.</p>
+        <select id="plotMode" aria-label="Plot"><option value="shape" selected>Plot: frequency — shape</option><option value="amp">Plot: frequency — amplitude</option><option value="time">Plot: amplitude vs time</option><option value="ftpeak">Plot: frequency vs time — peak</option><option value="sgram">Plot: spectrogram (one probe)</option></select>
+        <div class="row hide" id="ftOpts" style="margin-top:8px">
+          <select id="ftWin" aria-label="Analysis window"><option value="0" selected>Window: auto</option><option value="0.5">Window: 0.5 s</option><option value="1">Window: 1 s</option><option value="2">Window: 2 s</option><option value="4">Window: 4 s</option></select>
+          <select id="sgProbe" aria-label="Spectrogram probe"></select>
+        </div>
+        <div class="fig" id="specFig"><canvas id="spec"></canvas></div>
+        <div class="fig" id="traceFig" style="height:120px"><canvas id="trace"></canvas></div>
+        <div id="probeList"></div>
+        <div class="btns">
+          <button id="specBtn" disabled>Analyse clip</button>
+          <select id="probeSize" style="width:auto" aria-label="Probe size"><option value="0.03">Probe: small</option><option value="0.06" selected>Probe: medium</option><option value="0.12">Probe: large</option></select>
+          <button id="probeClear">Clear probes</button>
+          <select id="probeWin" class="hide" style="width:auto" aria-label="Live history"><option value="5">History: 5 s</option><option value="10" selected>History: 10 s</option><option value="20">History: 20 s</option><option value="30">History: 30 s</option></select>
+        </div>
+        <div class="status" id="sStatus"></div>
+      </section>
+      <section class="card">
+        <details>
+          <summary>Tips for good results</summary>
+          <ul>
+            <li>Lock the camera down. A tripod matters more than anything else.</li>
+            <li>Use the frequency finder first, then keep the band tight around the peak.</li>
+            <li>The high cut must stay below half the frame rate. A 30 fps clip can only show motion up to 15 Hz — use slow-mo for faster vibration.</li>
+            <li>Ripples or haloes on edges mean α is too high for the detail size: lower α or raise λc.</li>
+            <li>Flicker from mains lighting (100 Hz in Australia) can alias into your band in slow-mo. Daylight or DC LED lighting helps.</li>
+            <li>Colour mode: keep the subject still and evenly lit (no flicker), and use a narrow band. For a pulse, set the band around the heart rate (1 Hz = 60 bpm). Set colour strength to 0 to amplify brightness only.</li>
+            <li>GPU engine: frames are stored in video memory and amplified as they play, so setting changes show immediately and 1080p is practical on a desktop graphics card. Jumping backwards re-runs the filter from the start of the clip, which is near-instant on a PC and may take a moment on a phone.</li>
+            <li>CPU engine (or when no GPU is available): every frame is held in memory twice. A phone copes with a few hundred MB; a PC with a few GB.</li>
+            <li>Processing is fast once frames are loaded, so change settings and press Magnify again freely.</li>
+          </ul>
+        </details>
+      </section>
+  </div>
+</div>
+</div>
+
+<script>
+{
+/* ================= DSP core: Laplacian pyramid + temporal IIR band-pass (linear EVM) ================= */
+function reduce(src,w,h,dst,w2,h2,tmp){
+  for(let y=0;y<h;y++){const r=y*w,o=y*w2;
+    for(let i=0;i<w2;i++){const x=2*i;
+      const a=x-2<0?0:x-2,b=x-1<0?0:x-1,c=x+1>=w?w-1:x+1,d=x+2>=w?w-1:x+2;
+      tmp[o+i]=(src[r+a]+4*src[r+b]+6*src[r+x]+4*src[r+c]+src[r+d])*0.0625;}}
+  for(let j=0;j<h2;j++){const y=2*j;
+    const r0=(y-2<0?0:y-2)*w2,r1=(y-1<0?0:y-1)*w2,r2=y*w2,r3=(y+1>=h?h-1:y+1)*w2,r4=(y+2>=h?h-1:y+2)*w2,o=j*w2;
+    for(let i=0;i<w2;i++)dst[o+i]=(tmp[r0+i]+4*tmp[r1+i]+6*tmp[r2+i]+4*tmp[r3+i]+tmp[r4+i])*0.0625;}
+}
+function expand(src,sw,sh,dst,dw,dh,tmp){
+  for(let y=0;y<sh;y++){const r=y*sw,o=y*dw;
+    for(let x=0;x<dw;x++){const i=x>>1,i1=i+1>=sw?sw-1:i+1;
+      if(x&1)tmp[o+x]=(src[r+i]+src[r+i1])*0.5;
+      else tmp[o+x]=(src[r+(i>0?i-1:0)]+6*src[r+i]+src[r+i1])*0.125;}}
+  for(let y=0;y<dh;y++){const j=y>>1,o=y*dw,r1=j*dw,r2=(j+1>=sh?sh-1:j+1)*dw;
+    if(y&1){for(let x=0;x<dw;x++)dst[o+x]=(tmp[r1+x]+tmp[r2+x])*0.5;}
+    else{const r0=(j>0?j-1:0)*dw;for(let x=0;x<dw;x++)dst[o+x]=(tmp[r0+x]+6*tmp[r1+x]+tmp[r2+x])*0.125;}}
+}
+function designBP(fs,fLow,fHigh){
+  const nyq=fs/2;let fh=Math.min(fHigh,nyq*0.95),fl=Math.min(Math.max(fLow,0.005),fh*0.9);
+  const f0=Math.sqrt(fl*fh),Q=f0/(fh-fl),w0=2*Math.PI*f0/fs,al=Math.sin(w0)/(2*Q),a0=1+al;
+  return{b0:al/a0,b2:-al/a0,a1:-2*Math.cos(w0)/a0,a2:(1-al)/a0,band:[fl,fh]};
+}
+// Cascaded biquad band-pass, in place, one state pair per section. On the first frame the state is set
+// to the steady state for a constant input, so there is no start-up transient.
+function runBiquad(Bk,S,c,first){
+  const n=Bk.length,{b0,b2,a1,a2}=c;
+  if(first)for(let s=0;s<S.length;s++){const [z1,z2]=S[s];
+    if(s===0)for(let i=0;i<n;i++){z1[i]=b2*Bk[i];z2[i]=b2*Bk[i];}else{z1.fill(0);z2.fill(0);}}
+  for(let s=0;s<S.length;s++){const [z1,z2]=S[s];
+    for(let i=0;i<n;i++){const x=Bk[i],y=b0*x+z1[i];z1[i]=-a1*y+z2[i];z2[i]=b2*x-a2*y;Bk[i]=y;}}
+}
+/* Colour amplification: blur each YIQ channel down a Gaussian pyramid, band-pass the coarse level over time,
+   amplify (chroma scaled separately), blur back up and add to the frame. */
+class ColorMagnifier{
+  constructor(w,h){this.w=w;this.h=h;this.mode='colour';this.level=0;this.sections=0;this.z=null;this.first=true;this.tmp=new Float32Array(w*h);this.mask='';}
+  setParams(p){
+    Object.assign(this,designBP(p.fs,p.fLow,p.fHigh));
+    const m=Math.min(this.w,this.h),maxL=Math.max(1,Math.floor(Math.log2(m/4)));
+    const lv=Math.max(1,Math.min(maxL,p.level>0?p.level:Math.round(Math.log2(m/12))));
+    if(lv!==this.level||p.sections!==this.sections||!this.z){
+      this.level=lv;this.sections=p.sections;this.sizes=[];let cw=this.w,ch=this.h;
+      for(let k=0;k<=lv;k++){this.sizes.push([cw,ch]);cw=Math.ceil(cw/2);ch=Math.ceil(ch/2);}
+      this.G=[0,1,2].map(()=>this.sizes.map(([a,b])=>new Float32Array(a*b)));
+      const [a,b]=this.sizes[lv];
+      this.z=[0,1,2].map(()=>Array.from({length:p.sections},()=>[new Float32Array(a*b),new Float32Array(a*b)]));
+      this.first=true;
+    }
+    this.L=lv+1;this.gains=[p.alpha,p.alpha*p.chroma,p.alpha*p.chroma];
+    const mask=this.gains.map(g=>g>0?1:0).join('');if(mask!==this.mask){this.mask=mask;this.first=true;}
+  }
+  process(rgba,out){
+    const {w,h,G,sizes,level,tmp}=this,N=w*h,Y=G[0][0],I=G[1][0],Q=G[2][0];
+    for(let i=0,j=0;i<N;i++,j+=4){const r=rgba[j],g=rgba[j+1],b=rgba[j+2];
+      Y[i]=0.299*r+0.587*g+0.114*b;I[i]=0.596*r-0.274*g-0.322*b;Q[i]=0.211*r-0.523*g+0.312*b;}
+    const first=this.first;this.first=false;
+    for(let c=0;c<3;c++){const Gc=G[c];
+      for(let k=0;k<level;k++){const [a,b]=sizes[k],[cc,d]=sizes[k+1];reduce(Gc[k],a,b,Gc[k+1],cc,d,tmp);}
+      const top=Gc[level],g=this.gains[c];
+      if(g>0){runBiquad(top,this.z[c],this,first);for(let i=0;i<top.length;i++)top[i]*=g;}else top.fill(0);
+      for(let k=level-1;k>=0;k--){const [a,b]=sizes[k],[cc,d]=sizes[k+1];expand(Gc[k+1],cc,d,Gc[k],a,b,tmp);}
+    }
+    for(let i=0,j=0;i<N;i++,j+=4){const dy=Y[i],di=I[i],dq=Q[i];
+      out[j]=rgba[j]+dy+0.956*di+0.621*dq;out[j+1]=rgba[j+1]+dy-0.272*di-0.647*dq;out[j+2]=rgba[j+2]+dy-1.106*di+1.703*dq;out[j+3]=255;}
+  }
+}
+class Magnifier{
+  constructor(w,h){this.mode='motion';
+    this.w=w;this.h=h;
+    const L=Math.max(2,Math.min(8,Math.floor(Math.log2(Math.min(w,h)))-2));
+    this.L=L;this.sizes=[];let cw=w,ch=h;
+    for(let k=0;k<L;k++){this.sizes.push([cw,ch]);cw=Math.ceil(cw/2);ch=Math.ceil(ch/2);}
+    const mk=()=>this.sizes.map(([a,b])=>new Float32Array(a*b));
+    this.G=mk();this.B=mk();this.E=mk();this.tmp=new Float32Array(w*h);
+    this.amps=new Float32Array(L);this.z=null;this.sections=0;this.first=true;this.mask='';
+  }
+  setParams(p){
+    Object.assign(this,designBP(p.fs,p.fLow,p.fHigh));
+    const L=this.L,lamTop=Math.hypot(this.w,this.h)/3,delta=p.lambdaC/8/(1+p.alpha);
+    for(let k=0;k<L;k++){
+      const lam=lamTop/2**(L-1-k),ca=(lam/delta/8-1)*2;
+      this.amps[k]=(k===L-1||(k===0&&!p.fine))?0:Math.max(0,Math.min(p.alpha,ca));
+    }
+    const mask=Array.from(this.amps,a=>a>0?1:0).join('');
+    if(p.sections!==this.sections||!this.z){
+      this.sections=p.sections;
+      this.z=this.sizes.map(([a,b])=>Array.from({length:p.sections},()=>[new Float32Array(a*b),new Float32Array(a*b)]));
+      this.first=true;
+    }
+    if(mask!==this.mask){this.mask=mask;this.first=true;}
+  }
+  process(rgba,out){
+    const {L,sizes,G,B,E,tmp,amps}=this,N=this.w*this.h,G0=G[0];
+    for(let i=0,j=0;i<N;i++,j+=4)G0[i]=0.299*rgba[j]+0.587*rgba[j+1]+0.114*rgba[j+2];
+    for(let k=0;k<L-1;k++){
+      const [a,b]=sizes[k],[c,d]=sizes[k+1];
+      reduce(G[k],a,b,G[k+1],c,d,tmp);
+      if(amps[k]>0){expand(G[k+1],c,d,E[k],a,b,tmp);const Bk=B[k],Gk=G[k],Ek=E[k];for(let i=0;i<Bk.length;i++)Bk[i]=Gk[i]-Ek[i];}
+    }
+    const first=this.first;this.first=false;
+    for(let k=0;k<L;k++){
+      if(!(amps[k]>0))continue;
+      const Bk=B[k],amp=amps[k];
+      runBiquad(Bk,this.z[k],this,first);
+      for(let i=0;i<Bk.length;i++)Bk[i]*=amp;
+    }
+    let R=null;
+    for(let k=L-2;k>=0;k--){
+      if(R===null){if(amps[k]>0)R=B[k];continue;}
+      const [c,d]=sizes[k+1],[a,b]=sizes[k];
+      expand(R,c,d,E[k],a,b,tmp);
+      if(amps[k]>0){const Ek=E[k],Bk=B[k];for(let i=0;i<Ek.length;i++)Ek[i]+=Bk[i];}
+      R=E[k];
+    }
+    if(!R){out.set(rgba);return;}
+    for(let i=0,j=0;i<N;i++,j+=4){const dd=R[i];out[j]=rgba[j]+dd;out[j+1]=rgba[j+1]+dd;out[j+2]=rgba[j+2]+dd;out[j+3]=255;}
+  }
+}
+window.__Magnifier=Magnifier;window.__ColorMagnifier=ColorMagnifier;
+const makeMag=(w,h,mode)=>mode==="colour"?new ColorMagnifier(w,h):new Magnifier(w,h);
+/* ================= GPU engine (WebGL2) =================
+   Same algorithm as the CPU code: Laplacian pyramid (motion) or Gaussian pyramid (colour), per-pixel cascaded
+   biquad band-pass over time, amplification, collapse. Frames can be stored on the GPU as RGBA8 texture arrays.
+   Internal images are kept in image row order (row 0 = top); only the final display pass flips. */
+const GLV=`#version 300 es
+void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Position=vec4(p*2.0-1.0,0.0,1.0);}`;
+const GLH=`#version 300 es
+precision highp float;precision highp int;precision highp sampler2D;precision highp sampler2DArray;
+`;
+const GL_EXPAND=`vec4 expandAt(sampler2D S,ivec2 sz,ivec2 p){
+  int i=p.x>>1,j=p.y>>1;ivec3 xs,ys;vec3 wx,wy;
+  if((p.x&1)==0){xs=ivec3(max(i-1,0),i,min(i+1,sz.x-1));wx=vec3(.125,.75,.125);}else{xs=ivec3(i,min(i+1,sz.x-1),i);wx=vec3(.5,.5,0.);}
+  if((p.y&1)==0){ys=ivec3(max(j-1,0),j,min(j+1,sz.y-1));wy=vec3(.125,.75,.125);}else{ys=ivec3(j,min(j+1,sz.y-1),j);wy=vec3(.5,.5,0.);}
+  vec4 a=vec4(0.);
+  for(int b=0;b<3;b++)for(int c=0;c<3;c++)a+=wx[c]*wy[b]*texelFetch(S,ivec2(xs[c],ys[b]),0);
+  return a;}
+`;
+const GL_FS={
+  yiqA:GLH+`uniform sampler2DArray F;uniform int layer;out vec4 o;
+void main(){vec3 c=texelFetch(F,ivec3(ivec2(gl_FragCoord.xy),layer),0).rgb*255.;
+o=vec4(dot(c,vec3(.299,.587,.114)),dot(c,vec3(.596,-.274,-.322)),dot(c,vec3(.211,-.523,.312)),0.);}`,
+  yiqV:GLH+`uniform sampler2D V;uniform vec2 outSize;uniform float lod;out vec4 o;
+void main(){vec3 c=textureLod(V,gl_FragCoord.xy/outSize,lod).rgb*255.;
+o=vec4(dot(c,vec3(.299,.587,.114)),dot(c,vec3(.596,-.274,-.322)),dot(c,vec3(.211,-.523,.312)),0.);}`,
+  reduce:GLH+`uniform sampler2D S;uniform ivec2 sz;out vec4 o;
+void main(){ivec2 p=ivec2(gl_FragCoord.xy)*2;vec4 a=vec4(0.);float w[5]=float[](1.,4.,6.,4.,1.);
+for(int j=-2;j<=2;j++){int y=clamp(p.y+j,0,sz.y-1);for(int i=-2;i<=2;i++){int x=clamp(p.x+i,0,sz.x-1);a+=w[i+2]*w[j+2]*texelFetch(S,ivec2(x,y),0);}}
+o=a/256.;}`,
+  lap:GLH+GL_EXPAND+`uniform sampler2D G,Gn;uniform ivec2 nsz;out vec4 o;
+void main(){ivec2 p=ivec2(gl_FragCoord.xy);o=texelFetch(G,p,0)-expandAt(Gn,nsz,p);}`,
+  iir:GLH+`uniform sampler2D X,Z1,Z2;uniform float b0,b2,a1,a2;uniform int init;
+layout(location=0) out vec4 y;layout(location=1) out vec4 z1o;layout(location=2) out vec4 z2o;
+void main(){ivec2 p=ivec2(gl_FragCoord.xy);vec4 x=texelFetch(X,p,0),z1,z2;
+if(init==1){z1=b2*x;z2=b2*x;}else if(init==2){z1=vec4(0.);z2=vec4(0.);}else{z1=texelFetch(Z1,p,0);z2=texelFetch(Z2,p,0);}
+vec4 yy=b0*x+z1;y=yy;z1o=-a1*yy+z2;z2o=b2*x-a2*yy;}`,
+  coll:GLH+GL_EXPAND+`uniform sampler2D Rp,Yk;uniform ivec2 psz;uniform int hasPrev;uniform vec4 gain;out vec4 o;
+void main(){ivec2 p=ivec2(gl_FragCoord.xy);o=(hasPrev==1?expandAt(Rp,psz,p):vec4(0.))+gain*texelFetch(Yk,p,0);}`,
+  out:GLH+`uniform sampler2DArray F,C;uniform sampler2D V,D;uniform int layer,srcV,useD,colour,view,useC,cLayer,flip;uniform float lod;uniform ivec2 off,sz;out vec4 o;
+void main(){ivec2 q=ivec2(gl_FragCoord.xy)-off;if(flip==1)q.y=sz.y-1-q.y;
+vec3 c=srcV==1?textureLod(V,(vec2(q)+.5)/vec2(sz),lod).rgb*255.:texelFetch(F,ivec3(q,layer),0).rgb*255.;
+vec4 d=useD==1?texelFetch(D,q,0):vec4(0.);
+vec3 dr=colour==1?vec3(d.x+.956*d.y+.621*d.z,d.x-.272*d.y-.647*d.z,d.x-1.106*d.y+1.703*d.z):vec3(d.x);
+vec3 a=useC==1?texelFetch(C,ivec3(q,cLayer),0).rgb*255.:clamp(floor(c+dr+.5),0.,255.);
+vec3 r=view==1?c:view==2?clamp(128.+a-c,0.,255.):a;
+o=vec4(r/255.,1.);}`
+};
+/* How many frames of run-up the band filter needs before its output no longer depends on where it started:
+   the length of the cascade's impulse response until it stays below eps of its peak. */
+function filterLookback(c,sections,fs,eps){
+  eps=eps||2e-4;const z=Array.from({length:sections},()=>[0,0]),f0=Math.sqrt(c.band[0]*c.band[1]),period=Math.max(2,fs/f0);
+  let peak=0,last=0;
+  for(let n=0;n<400000;n++){let x=n===0?1:0;
+    for(const q of z){const y=c.b0*x+q[0];q[0]=-c.a1*y+q[1];q[1]=c.b2*x-c.a2*y;x=y;}
+    const a=Math.abs(x);if(a>peak)peak=a;if(a>eps*peak)last=n;else if(n-last>4*period+16)break;}
+  return last+1;
+}
+class GLEngine{
+  constructor(){
+    const cv=document.createElement('canvas');cv.width=cv.height=4;
+    const gl=cv.getContext('webgl2',{alpha:false,antialias:false,depth:false,stencil:false,premultipliedAlpha:false,preserveDrawingBuffer:true,powerPreference:'high-performance'});
+    if(!gl)throw new Error('WebGL2 is not available');
+    this.cv=cv;this.gl=gl;this.mode='motion';this.first=true;this.need=true;this.cur=-1;this.lost=false;
+    let fmt=null;
+    if(gl.getExtension('EXT_color_buffer_float'))fmt={i:gl.RGBA32F,t:gl.FLOAT,bytes:16,name:'32-bit float'};
+    else if(gl.getExtension('EXT_color_buffer_half_float'))fmt={i:gl.RGBA16F,t:gl.HALF_FLOAT,bytes:8,name:'16-bit float'};
+    if(!fmt)throw new Error('this GPU cannot render to float textures');
+    this.fmt=fmt;this.fb=gl.createFramebuffer();
+    const t=this.tex(4,4);gl.bindFramebuffer(gl.FRAMEBUFFER,this.fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);
+    const ok=gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE;gl.deleteTexture(t);
+    if(!ok)throw new Error('float render targets are not supported');
+    this.maxLayers=gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS);this.maxTex=gl.getParameter(gl.MAX_TEXTURE_SIZE);
+    const dbg=gl.getExtension('WEBGL_debug_renderer_info');
+    this.renderer=String(dbg?gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER)).replace(/^ANGLE \((.*)\)$/,'$1');
+    this.vao=gl.createVertexArray();this.P={};this.U=new Map();
+    const vs=this.shader(gl.VERTEX_SHADER,GLV);
+    for(const k in GL_FS){const p=gl.createProgram();gl.attachShader(p,vs);gl.attachShader(p,this.shader(gl.FRAGMENT_SHADER,GL_FS[k]));gl.linkProgram(p);
+      if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error('GPU shader link failed: '+gl.getProgramInfoLog(p));this.P[k]=p;}
+    this.d2=this.tex(1,1);
+    this.dA=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.dA);gl.texStorage3D(gl.TEXTURE_2D_ARRAY,1,gl.RGBA8,1,1,1);
+    this.vtex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,this.vtex);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4));
+    this.lod=0;this.levels=[];this.arrays=[];this.cacheBudget=0;this.cChunks=[];this.cSlots=0;this.cFree=[];this.cMap=new Map();
+    cv.addEventListener('webglcontextlost',e=>{e.preventDefault();this.lost=true;if(this.onlost)this.onlost();});
+  }
+  shader(type,src){const gl=this.gl,s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);
+    if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error('GPU shader compile failed: '+gl.getShaderInfoLog(s));return s;}
+  tex(w,h){const gl=this.gl,t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texStorage2D(gl.TEXTURE_2D,1,this.fmt.i,w,h);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);return t;}
+  loc(p,n){const k=p.__id||(p.__id=Math.random());let m=this.U.get(p);if(!m){m={};this.U.set(p,m);}if(!(n in m))m[n]=this.gl.getUniformLocation(p,n);return m[n];}
+  // One full-screen pass. targets: textures (null = screen). u: {name:[type,value]}; t: {sampler:[target,texture]}
+  pass(prog,targets,w,h,u,t,vp){
+    const gl=this.gl;gl.useProgram(prog);gl.bindVertexArray(this.vao);
+    let unit=0;for(const n in t){const [tg,tx]=t[n];gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(tg,tx);gl.uniform1i(this.loc(prog,n),unit);unit++;}
+    for(const n in u){const [ty,v]=u[n],L=this.loc(prog,n);if(L===null)continue;
+      if(ty==='i')gl.uniform1i(L,v);else if(ty==='f')gl.uniform1f(L,v);else if(ty==='i2')gl.uniform2i(L,v[0],v[1]);else if(ty==='f2')gl.uniform2f(L,v[0],v[1]);else if(ty==='f4')gl.uniform4f(L,v[0],v[1],v[2],v[3]);}
+    if(targets&&targets.arr){gl.bindFramebuffer(gl.FRAMEBUFFER,this.fb);
+      gl.framebufferTextureLayer(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,targets.arr,0,targets.layer);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT1,gl.TEXTURE_2D,null,0);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT2,gl.TEXTURE_2D,null,0);
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0]);gl.viewport(0,0,w,h);}
+    else if(targets){gl.bindFramebuffer(gl.FRAMEBUFFER,this.fb);
+      for(let i=0;i<3;i++)gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0+i,gl.TEXTURE_2D,targets[i]||null,0);
+      gl.drawBuffers(targets.map((_,i)=>gl.COLOR_ATTACHMENT0+i));gl.viewport(0,0,w,h);}
+    else{gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(vp[0],vp[1],vp[2],vp[3]);}
+    gl.drawArrays(gl.TRIANGLES,0,3);
+  }
+  /* Cache of amplified frames (RGBA8, image row order) in chunks of texture-array layers. LRU: the least
+     recently shown frame is recycled when the budget (or the GPU) runs out. Cleared when settings change. */
+  cacheReset(freeTex){const gl=this.gl;if(freeTex){for(const t of (this.cChunks||[]))gl.deleteTexture(t);this.cChunks=[];this.cSlots=0;this.cFree=[];this.cCap=null;}
+    else{this.cFree=[];for(let k=0;k<(this.cSlots||0);k++)this.cFree.push(k);}this.cMap=new Map();}
+  setCacheBudget(bytes){this.cacheBudget=bytes;this.cacheReset(true);}
+  cacheMax(){const per=this.W*this.H*4;let m=Math.floor((this.cacheBudget||0)/per);if(this.n)m=Math.min(m,this.n);if(this.cCap!=null)m=Math.min(m,this.cCap);return m;}
+  cacheBytes(){return (this.cSlots||0)*this.W*this.H*4;}
+  cacheSlotFor(i){
+    let s=this.cMap.get(i);if(s!==undefined){this.cMap.delete(i);this.cMap.set(i,s);return s;}
+    const gl=this.gl,C=Math.min(16,this.maxLayers);
+    if(this.cFree.length)s=this.cFree.pop();
+    else if(this.cSlots<this.cacheMax()){
+      if(this.cSlots%C===0){while(gl.getError()!==gl.NO_ERROR){}
+        const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D_ARRAY,t);gl.texStorage3D(gl.TEXTURE_2D_ARRAY,1,gl.RGBA8,this.W,this.H,C);
+        gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+        if(gl.getError()===gl.OUT_OF_MEMORY){gl.deleteTexture(t);this.cCap=this.cSlots;return this.cacheEvict(i);}
+        this.cChunks.push(t);}
+      s=this.cSlots++;}
+    else return this.cacheEvict(i);
+    this.cMap.set(i,s);return s;}
+  cacheEvict(i){if(!this.cMap.size)return -1;const [oi,os]=this.cMap.entries().next().value;this.cMap.delete(oi);this.cMap.set(i,os);return os;}
+  cacheTex(s){const C=Math.min(16,this.maxLayers);return[this.cChunks[Math.floor(s/C)],s%C];}
+  cacheWrite(i){const s=this.cacheSlotFor(i);if(s<0)return;const [t,l]=this.cacheTex(s),gl=this.gl;
+    this.pass(this.P.out,{arr:t,layer:l},this.W,this.H,{layer:['i',i%this.maxLayers],srcV:['i',0],useD:['i',this.D?1:0],colour:['i',this.mode==='colour'?1:0],
+      view:['i',0],useC:['i',0],cLayer:['i',0],flip:['i',0],lod:['f',0],off:['i2',[0,0]],sz:['i2',[this.W,this.H]]},
+      {F:[gl.TEXTURE_2D_ARRAY,this.arrays[Math.floor(i/this.maxLayers)]],C:[gl.TEXTURE_2D_ARRAY,this.dA],V:[gl.TEXTURE_2D,this.vtex],D:[gl.TEXTURE_2D,this.D||this.d2]});}
+  free(){const gl=this.gl;this.cacheReset(true);for(const L of this.levels){for(const k of ['G','B','Y','E'])gl.deleteTexture(L[k]);for(const s of L.z)for(const pp of s)for(const t of pp)gl.deleteTexture(t);}
+    for(const a of this.arrays)gl.deleteTexture(a);this.levels=[];this.arrays=[];this.n=0;}
+  // Working memory in bytes for a W×H pyramid, and frame storage for n frames.
+  static estimate(W,H,n,bytes){let px=0,w=W,h=H;for(let k=0;k<10;k++){px+=w*h;if(w<=2&&h<=2)break;w=Math.ceil(w/2);h=Math.ceil(h/2);}return{work:px*12*(bytes||16),frames:W*H*4*n};}
+  alloc(W,H,n){
+    const gl=this.gl;this.free();
+    if(W>this.maxTex||H>this.maxTex)throw new Error(`frame is larger than this GPU's ${this.maxTex}px texture limit`);
+    this.W=W;this.H=H;this.sizes=[];let w=W,h=H;
+    for(let k=0;k<10;k++){this.sizes.push([w,h]);if(w<=2&&h<=2)break;w=Math.ceil(w/2);h=Math.ceil(h/2);}
+    while(gl.getError()!==gl.NO_ERROR){}
+    this.levels=this.sizes.map(([a,b])=>({G:this.tex(a,b),B:this.tex(a,b),Y:this.tex(a,b),E:this.tex(a,b),
+      z:[0,1].map(()=>[0,1].map(()=>[this.tex(a,b),this.tex(a,b)])),zc:[0,0],F:null}));
+    this.n=n;for(let b=0;b<n;b+=this.maxLayers){const c=Math.min(this.maxLayers,n-b),t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D_ARRAY,t);
+      gl.texStorage3D(gl.TEXTURE_2D_ARRAY,1,gl.RGBA8,W,H,c);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MAG_FILTER,gl.NEAREST);this.arrays.push(t);}
+    const err=gl.getError();if(err===gl.OUT_OF_MEMORY||gl.isContextLost()){this.free();throw new Error('not enough GPU memory for this clip');}
+    this.cur=-1;this.first=true;this.need=true;
+  }
+  upload(i,data){const gl=this.gl,a=this.arrays[Math.floor(i/this.maxLayers)];gl.bindTexture(gl.TEXTURE_2D_ARRAY,a);gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,i%this.maxLayers,this.W,this.H,1,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(data.buffer,data.byteOffset,data.length));}
+  uploadVideo(v){const gl=this.gl;gl.bindTexture(gl.TEXTURE_2D,this.vtex);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,v);gl.generateMipmap(gl.TEXTURE_2D);
+    this.lod=Math.max(0,Math.log2((v.videoWidth||this.W)/this.W));}
+  // Same parameter logic as the CPU Magnifier / ColorMagnifier.
+  setParams(p){
+    Object.assign(this,designBP(p.fs,p.fLow,p.fHigh));this.mode=p.mode;this.sections=p.sections;
+    const W=this.W,H=this.H;
+    if(p.mode==='motion'){
+      const L=Math.min(this.sizes.length,Math.max(2,Math.min(8,Math.floor(Math.log2(Math.min(W,H)))-2)));this.L=L;this.amps=[];
+      const lamTop=Math.hypot(W,H)/3,delta=p.lambdaC/8/(1+p.alpha);
+      for(let k=0;k<L;k++){const lam=lamTop/2**(L-1-k),ca=(lam/delta/8-1)*2;this.amps[k]=(k===L-1||(k===0&&!p.fine))?0:Math.max(0,Math.min(p.alpha,ca));}
+    }else{
+      const m=Math.min(W,H),maxL=Math.min(this.sizes.length-1,Math.max(1,Math.floor(Math.log2(m/4))));
+      this.level=Math.max(1,Math.min(maxL,p.level>0?p.level:Math.round(Math.log2(m/12))));this.L=this.level+1;
+      this.gains=[p.alpha,p.alpha*p.chroma,p.alpha*p.chroma,0];
+    }
+    const sig=JSON.stringify([p.mode,p.sections,this.L,this.level,(this.amps||[]).map(a=>a>0),this.gains&&this.gains.map(g=>g>0)]);
+    if(sig!==this.sig){this.sig=sig;this.first=true;}
+    this.K=filterLookback(this,this.sections,p.fs);
+    this.need=true;
+  }
+  // Process one frame (layer>=0 from stored frames, -1 from the live video texture). Leaves the delta in this.D.
+  step(layer){
+    const gl=this.gl,S=this.sizes,Lv=this.levels,T2=gl.TEXTURE_2D,W=this.W,H=this.H;
+    if(layer>=0)this.pass(this.P.yiqA,[Lv[0].G],W,H,{layer:['i',layer%this.maxLayers]},{F:[gl.TEXTURE_2D_ARRAY,this.arrays[Math.floor(layer/this.maxLayers)]]});
+    else this.pass(this.P.yiqV,[Lv[0].G],W,H,{outSize:['f2',[W,H]],lod:['f',this.lod]},{V:[T2,this.vtex]});
+    const filt=[];
+    if(this.mode==='motion'){
+      for(let k=0;k<this.L-1;k++){const [a,b]=S[k],[c,d]=S[k+1];
+        this.pass(this.P.reduce,[Lv[k+1].G],c,d,{sz:['i2',[a,b]]},{S:[T2,Lv[k].G]});
+        if(this.amps[k]>0){this.pass(this.P.lap,[Lv[k].B],a,b,{nsz:['i2',[c,d]]},{G:[T2,Lv[k].G],Gn:[T2,Lv[k+1].G]});filt.push([k,Lv[k].B]);}
+      }
+    }else{
+      for(let k=0;k<this.level;k++){const [a,b]=S[k],[c,d]=S[k+1];this.pass(this.P.reduce,[Lv[k+1].G],c,d,{sz:['i2',[a,b]]},{S:[T2,Lv[k].G]});}
+      filt.push([this.level,Lv[this.level].G]);
+    }
+    const c=this;
+    for(const [k,X0] of filt){const lv=Lv[k],[a,b]=S[k];let x=X0;
+      for(let s=0;s<this.sections;s++){const out=(x===lv.Y)?lv.B:lv.Y,pp=lv.zc[s],rd=lv.z[s][pp],wr=lv.z[s][1-pp];
+        this.pass(this.P.iir,[out,wr[0],wr[1]],a,b,{b0:['f',c.b0],b2:['f',c.b2],a1:['f',c.a1],a2:['f',c.a2],init:['i',this.first?(s===0?1:2):0]},
+          {X:[T2,x],Z1:[T2,rd[0]],Z2:[T2,rd[1]]});
+        lv.zc[s]=1-pp;x=out;}
+      lv.F=x;}
+    this.first=false;
+    // collapse
+    this.D=null;
+    if(this.mode==='motion'){
+      let ks=-1;for(let k=this.L-2;k>=0;k--)if(this.amps[k]>0){ks=k;break;}
+      if(ks<0)return;
+      for(let k=ks;k>=0;k--){const [a,b]=S[k],act=this.amps[k]>0,g=act?this.amps[k]:0;
+        this.pass(this.P.coll,[Lv[k].E],a,b,{psz:['i2',S[k+1]||[1,1]],hasPrev:['i',k===ks?0:1],gain:['f4',[g,0,0,0]]},
+          {Rp:[T2,k===ks?this.d2:Lv[k+1].E],Yk:[T2,act?Lv[k].F:this.d2]});}
+    }else{
+      for(let k=this.level;k>=0;k--){const [a,b]=S[k],top=k===this.level;
+        this.pass(this.P.coll,[Lv[k].E],a,b,{psz:['i2',S[k+1]||[1,1]],hasPrev:['i',top?0:1],gain:['f4',top?this.gains:[0,0,0,0]]},
+          {Rp:[T2,top?this.d2:Lv[k+1].E],Yk:[T2,top?Lv[k].F:this.d2]});}
+    }
+    this.D=Lv[0].E;
+  }
+  // File mode: bring the filter to frame i (re-running from the start if needed).
+  seekTo(i){if(this.need){this.need=false;this.cur=-1;this.first=true;this.cacheReset(false);}
+    const cache=this.cacheBudget>0;
+    if(cache&&this.cMap.has(i)){const s=this.cMap.get(i);this.cMap.delete(i);this.cMap.set(i,s);this.hit=true;return;}
+    this.hit=false;const K=this.K||Infinity;
+    // Continue forward if that's no more work than a fresh run-up; otherwise restart K frames before i.
+    // Frames inside a run-up (except from frame 0) aren't settled yet, so they are not cached.
+    let start,from;
+    if(i>this.cur&&this.cur>=0&&i-this.cur<=K){start=this.cur+1;from=start;}
+    else{start=Math.max(0,i-K);from=start===0?0:i;this.first=true;}
+    for(let k=start;k<=i;k++){this.step(k);if(cache&&k>=from&&!this.cMap.has(k))this.cacheWrite(k);}
+    this.cur=i;this.lastRun=i-start+1;}
+  // Time the filter on up to 150 stored frames (forces the GPU to finish before stopping the clock).
+  bench(){const n=Math.min(this.n,150),buf=new Uint8Array(4);this.first=true;
+    this.readPatch(0,0,0,1,1,buf);const t0=performance.now();
+    for(let k=0;k<n;k++)this.step(k);
+    this.pass(this.P.out,null,0,0,{layer:['i',0],srcV:['i',0],useD:['i',1],colour:['i',0],view:['i',0],useC:['i',0],cLayer:['i',0],flip:['i',1],lod:['f',0],off:['i2',[0,0]],sz:['i2',[this.W,this.H]]},
+      {F:[this.gl.TEXTURE_2D_ARRAY,this.arrays[0]],C:[this.gl.TEXTURE_2D_ARRAY,this.dA],V:[this.gl.TEXTURE_2D,this.vtex],D:[this.gl.TEXTURE_2D,this.D||this.d2]},[0,0,1,1]);
+    this.readPatch(0,0,0,1,1,buf);const ms=(performance.now()-t0)/n;this.cur=-1;this.first=true;return{ms,n};}
+  // Draw the chosen view to this.cv. view: amp | orig | motion(difference); side-by-side draws original + amplified.
+  render(o){
+    const gl=this.gl,W=this.W,H=this.H,side=!!o.side,vert=!!o.vert,cw=side&&!vert?2*W:W,ch=side&&vert?2*H:H;
+    if(this.cv.width!==cw||this.cv.height!==ch){this.cv.width=cw;this.cv.height=ch;}
+    const cs=o.layer>=0&&this.cacheBudget>0&&this.cMap?this.cMap.get(o.layer):undefined,[ct,cl]=cs!==undefined?this.cacheTex(cs):[this.dA,0];
+    const one=(view,ox,oy)=>{const lay=o.layer>=0?o.layer:0;
+      this.pass(this.P.out,null,0,0,{layer:['i',lay%this.maxLayers],srcV:['i',o.layer<0?1:0],useD:['i',this.D&&view!==1?1:0],colour:['i',this.mode==='colour'?1:0],
+        view:['i',view],useC:['i',cs!==undefined?1:0],cLayer:['i',cl],flip:['i',1],lod:['f',this.lod],off:['i2',[ox,oy]],sz:['i2',[W,H]]},
+        {F:[gl.TEXTURE_2D_ARRAY,o.layer>=0?this.arrays[Math.floor(lay/this.maxLayers)]:this.dA],C:[gl.TEXTURE_2D_ARRAY,ct],V:[gl.TEXTURE_2D,this.vtex],D:[gl.TEXTURE_2D,this.D||this.d2]},[ox,oy,W,H]);};
+    const vmap={amp:0,orig:1,motion:2};
+    if(side){if(vert){one(1,0,H);one(0,0,0);}else{one(1,0,0);one(0,W,0);}}else one(vmap[o.view]??0,0,0);
+    return this.cv;
+  }
+  // Read an RGBA8 rectangle of stored frame i (image row order).
+  readPatch(i,x,y,w,h,buf){const gl=this.gl;gl.bindFramebuffer(gl.FRAMEBUFFER,this.fb);
+    gl.framebufferTextureLayer(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,this.arrays[Math.floor(i/this.maxLayers)],0,i%this.maxLayers);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT1,gl.TEXTURE_2D,null,0);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT2,gl.TEXTURE_2D,null,0);
+    gl.readBuffer(gl.COLOR_ATTACHMENT0);gl.readPixels(x,y,w,h,gl.RGBA,gl.UNSIGNED_BYTE,buf);return buf;}
+}
+let GPUF=null,GPUL=null,gpuErr='';
+function getGPU(which){
+  const lostMsg=()=>{engInfo('The GPU was reset (usually out of memory). Load frames again with a shorter clip or lower width, or choose the CPU engine.');};
+  try{if(which==='L'){if(!GPUL||GPUL.lost){GPUL=new GLEngine();GPUL.onlost=()=>{lostMsg();stopLive();};}return GPUL;}
+    if(!GPUF||GPUF.lost){GPUF=new GLEngine();GPUF.onlost=()=>{lostMsg();pause();S.gpuOut=false;S.gpu=false;S.n=0;$('player').classList.add('hide');};}return GPUF;}
+  catch(e){gpuErr=e.message||String(e);return null;}
+}
+window.__GLEngine=GLEngine;window.__dbg={get S(){return S;},get GPUF(){return GPUF;}};
+
+
+/* ================= helpers ================= */
+const $=id=>document.getElementById(id);
+const tick=()=>new Promise(r=>setTimeout(r,0));
+const setProg=(el,f)=>{el.style.display=f==null?'none':'block';if(f!=null)el.firstElementChild.style.width=(f*100).toFixed(1)+'%';};
+function readParams(fs){
+  return{fs,mode:ampMode,fLow:+$('fl').value,fHigh:+$('fh').value,alpha:+$('alpha').value,lambdaC:+$('lam').value,sections:+$('order').value,fine:$('fine').checked,level:+$('clevel').value,chroma:+$('chrom').value};
+}
+const realFs=()=>(+$('sfps').value||30)*(+$('slow').value||1);
+function link(r,n){r.oninput=()=>{n.value=r.value;$('preset').value='';onParams();};n.oninput=()=>{r.value=n.value;$('preset').value='';onParams();};}
+let ampMode='motion';
+link($('alphaR'),$('alpha'));link($('lamR'),$('lam'));link($('chromR'),$('chrom'));
+function setMode(m){const ch=m!==ampMode;ampMode=m;if(ch&&typeof computeProbes==='function')setTimeout(computeProbes,0);[...$('modeTabs').children].forEach(b=>b.classList.toggle('on',b.dataset.m===m));
+  $('motionOpts').classList.toggle('hide',m!=='motion');$('fineRow').classList.toggle('hide',m!=='motion');$('colourOpts').classList.toggle('hide',m!=='colour');}
+$('modeTabs').onclick=e=>{const b=e.target.closest('button');if(!b||b.dataset.m===ampMode)return;setMode(b.dataset.m);$('preset').value='';onParams();};
+['fl','fh','order','fine','clevel'].forEach(id=>$(id).addEventListener('input',()=>{if(id==='fl'||id==='fh')$('preset').value='';onParams();}));
+$('preset').onchange=()=>{const v=$('preset').value;if(!v)return;const [m,...r]=v.split(',');const [a,b,c,d]=r.map(Number);
+  setMode(m);$('fl').value=a;$('fh').value=b;$('alpha').value=$('alphaR').value=c;
+  if(m==='motion'){$('lam').value=$('lamR').value=d;}else{$('clevel').value='0';$('chrom').value=$('chromR').value=1;}onParams();};
+let gpuRedraw=0;
+$('benchBtn').onclick=async()=>{if(!S.gpu||!GPUF)return;pause();$('benchBtn').disabled=true;$('mStatus').textContent='Benchmarking…';await tick();
+  const r=GPUF.bench(),fps=1000/r.ms;
+  $('mStatus').textContent=`GPU benchmark: ${S.W}×${S.H}, ${GPUF.mode} mode, ${r.ms.toFixed(2)} ms per frame ≈ ${fps>=1000?Math.round(fps/100)/10+'k':Math.round(fps)} frames/s (${r.n} frames, ${GPUF.renderer}).`;
+  $('benchBtn').disabled=false;drawFrame(S.idx);};
+function onParams(){drawSpec();
+  if(S.gpu&&S.gpuOut&&GPUF){GPUF.setParams(readParams(realFs()));
+    $('mStatus').textContent=`GPU · amplified live as it plays — settings apply instantly · band ${GPUF.band[0].toFixed(2)}–${GPUF.band[1].toFixed(2)} Hz · jumps need ${GPUF.K} frames of run-up (${(GPUF.K/realFs()).toFixed(1)} s)`;
+    if(!S.playing&&!out.classList.contains('hide')){cancelAnimationFrame(gpuRedraw);gpuRedraw=requestAnimationFrame(()=>drawFrame(S.idx));}}
+  if(live.mag){if(!live.gpu&&live.mag.mode!==ampMode)live.mag=makeMag(live.W,live.H,ampMode);live.mag.setParams(readParams(live.fsUsed));}
+  checkNyq();}
+function checkNyq(){const fs=live.on?live.fsUsed:realFs();const ny=fs/2;
+  const warn=(+$('fh').value>=ny)?`High cut is above Nyquist (${ny.toFixed(1)} Hz) — it will be clamped. `:'';
+  if(S.gpu&&S.gpuOut&&GPUF&&!live.on)$('mStatus').textContent=warn+`GPU · amplified live as it plays — settings apply instantly · band ${GPUF.band[0].toFixed(2)}–${GPUF.band[1].toFixed(2)} Hz · jumps need ${GPUF.K} frames of run-up (${(GPUF.K/realFs()).toFixed(1)} s)`;
+  else $('mStatus').textContent=warn;}
+let downloads=null;
+try{window.claude?.use?.('downloads').then(d=>{downloads=d;}).catch(()=>{});}catch(e){}
+async function saveBlob(blob,name){
+  if(downloads){try{await downloads.save({filename:name,data:blob});return 'Saved.';}catch(e){return e&&e.code==='declined'?'Save cancelled.':'Could not save here: '+(e&&e.message||e);}}
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();return 'Download started.';
+}
+function pickMime(){for(const m of['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm'])if(window.MediaRecorder&&MediaRecorder.isTypeSupported(m))return m;return '';}
+
+/* ================= tabs ================= */
+$('tabFile').onclick=()=>{$('tabFile').classList.add('on');$('tabLive').classList.remove('on');$('fileView').classList.remove('hide');$('liveView').classList.add('hide');$('srcCard').classList.remove('hide');$('specBtn').classList.remove('hide');$('probeWin').classList.add('hide');stopLive();computeProbes();};
+$('tabLive').onclick=()=>{$('tabLive').classList.add('on');$('tabFile').classList.remove('on');$('liveView').classList.remove('hide');$('fileView').classList.add('hide');$('srcCard').classList.add('hide');$('specBtn').classList.add('hide');$('probeWin').classList.remove('hide');pause();computeProbes();};
+
+/* ================= file mode ================= */
+const vid=$('vid'),out=$('out'),octx=out.getContext('2d');
+let fpsDetecting=null;
+const nF=()=>S.gpu?S.n:S.frames.length;           // frames loaded
+const nOut=()=>S.gpu?(S.gpuOut?S.n:0):S.outF.length; // frames ready to show amplified
+const wantGPU=()=>$('engine').value!=='cpu';
+const isMobile=/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+function cacheBudgetMB(){const v=$('cacheSel').value;if(v!=='auto')return +v;return isMobile?192:Math.min(2048,(navigator.deviceMemory||8)*256);}
+function applyCache(){if(GPUF&&S.gpu)GPUF.setCacheBudget(cacheBudgetMB()*1048576);}
+function engInfo(msg){$('engInfo').textContent=msg;}
+function gpuSummary(g){return `GPU: ${g.renderer} · ${g.fmt.name} · up to ${g.maxTex}px`;}
+setTimeout(()=>{const g=getGPU('F');engInfo(g?gpuSummary(g)+(wantGPU()?'':' (not in use)'):'GPU unavailable ('+gpuErr+') — using the CPU engine.');},0);
+const S={frames:[],outF:[],W:0,H:0,idx:0,playing:false,view:'amp',spec:null,fsAtLoad:30,meta:null};
+/* Rotation: read the video track's tkhd matrix from MP4/MOV, and correct it only if the browser hasn't. */
+const fourcc=(dv,p)=>String.fromCharCode(dv.getUint8(p),dv.getUint8(p+1),dv.getUint8(p+2),dv.getUint8(p+3));
+function boxes(dv,start,end){const r=[];let p=start;
+  while(p+8<=end){let l=dv.getUint32(p),hd=8;const t=fourcc(dv,p+4);
+    if(l===1){l=Number(dv.getBigUint64(p+8));hd=16;}else if(l===0)l=end-p;
+    if(l<8||p+l>end)break;r.push({t,s:p+hd,e:p+l});p+=l;}return r;}
+async function readRotation(file){
+  try{
+    const rd=async(o,n)=>new DataView(await file.slice(o,o+n).arrayBuffer());
+    let pos=0,moov=null;
+    for(let g=0;pos<file.size&&g<200;g++){
+      const h=await rd(pos,16);if(h.byteLength<8)break;
+      let len=h.getUint32(0),hd=8;const t=fourcc(h,4);
+      if(len===1){len=Number(h.getBigUint64(8));hd=16;}else if(len===0)len=file.size-pos;
+      if(len<8)break;
+      if(t==='moov'){if(len>24*1048576)return null;moov=await rd(pos+hd,len-hd);break;}
+      pos+=len;
+    }
+    if(!moov)return null;
+    for(const tr of boxes(moov,0,moov.byteLength).filter(b=>b.t==='trak')){
+      const kids=boxes(moov,tr.s,tr.e),mdia=kids.find(b=>b.t==='mdia'),tk=kids.find(b=>b.t==='tkhd');
+      if(!mdia||!tk)continue;
+      const hdlr=boxes(moov,mdia.s,mdia.e).find(b=>b.t==='hdlr');
+      if(!hdlr||fourcc(moov,hdlr.s+8)!=='vide')continue;
+      const v=moov.getUint8(tk.s),mo=tk.s+4+(v===1?32:20)+16;
+      const a=moov.getInt32(mo)/65536,b=moov.getInt32(mo+4)/65536;
+      const w=moov.getUint32(mo+36)/65536,h=moov.getUint32(mo+40)/65536;
+      const deg=((Math.round(Math.atan2(b,a)*2/Math.PI)*90)%360+360)%360;
+      return{deg,w,h};
+    }
+  }catch(e){}
+  return null;
+}
+
+/* Find out what this browser does with rotation flags, by loading two tiny test clips (32×16, white top-left
+   quadrant) flagged 90° and 180°, and looking at where the white ends up. */
+const PROBES={90:"data:video/mp4;base64,AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAL9bW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAACIAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAid0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAACIAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAA//8AAAAAAAAAAAAAAAAAAAAAAABAAAAAACAAAAAQAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAAiAAAAAAABAAAAAAGfbWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAAA8AAAAAgBVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAABSm1pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAAQpzdGJsAAAApnN0c2QAAAAAAAAAAQAAAJZhdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAACAAEABIAAAASAAAAAAAAAABFUxhdmM2MC4zMS4xMDIgbGlieDI2NAAAAAAAAAAAAAAAGP//AAAALGF2Y0MBQsAK/+EAFWdCwAraLoQAAAMABAAAAwDwPEiagAEABGjOPIAAAAAUYnRydAAAAAAAAnUQAAJ1EAAAABhzdHRzAAAAAAAAAAEAAAABAAACAAAAABxzdHNjAAAAAAAAAAEAAAABAAAAAQAAAAEAAAAUc3RzegAAAAAAAAKfAAAAAQAAABRzdGNvAAAAAAAAAAEAAAMtAAAAYnVkdGEAAABabWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAbWRpcmFwcGwAAAAAAAAAAAAAAAAtaWxzdAAAACWpdG9vAAAAHWRhdGEAAAABAAAAAExhdmY2MC4xNi4xMDAAAAAIZnJlZQAAAqdtZGF0AAACewYF//933EXpvebZSLeWLNgg2SPu73gyNjQgLSBjb3JlIDE2NCByMzEwOCAzMWUxOWY5IC0gSC4yNjQvTVBFRy00IEFWQyBjb2RlYyAtIENvcHlsZWZ0IDIwMDMtMjAyMyAtIGh0dHA6Ly93d3cudmlkZW9sYW4ub3JnL3gyNjQuaHRtbCAtIG9wdGlvbnM6IGNhYmFjPTAgcmVmPTEgZGVibG9jaz0xOjA6MCBhbmFseXNlPTB4MToweDEgbWU9aGV4IHN1Ym1lPTIgcHN5PTEgcHN5X3JkPTEuMDA6MC4wMCBtaXhlZF9yZWY9MCBtZV9yYW5nZT0xNiBjaHJvbWFfbWU9MSB0cmVsbGlzPTAgOHg4ZGN0PTAgY3FtPTAgZGVhZHpvbmU9MjEsMTEgZmFzdF9wc2tpcD0xIGNocm9tYV9xcF9vZmZzZXQ9MCB0aHJlYWRzPTEgbG9va2FoZWFkX3RocmVhZHM9MSBzbGljZWRfdGhyZWFkcz0wIG5yPTAgZGVjaW1hdGU9MSBpbnRlcmxhY2VkPTAgYmx1cmF5X2NvbXBhdD0wIHN0aXRjaGFibGU9MSBjb25zdHJhaW5lZF9pbnRyYT0wIGJmcmFtZXM9MCB3ZWlnaHRwPTAga2V5aW50PTI1MCBrZXlpbnRfbWluPTI1IHNjZW5lY3V0PTQwIGludHJhX3JlZnJlc2g9MCByY19sb29rYWhlYWQ9MTAgcmM9Y3JmIG1idHJlZT0xIGNyZj0xMC4wIHFjb21wPTAuNjAgcXBtaW49MCBxcG1heD02OSBxcHN0ZXA9NCBpcF9yYXRpbz0xLjQwIGFxPTE6MS4wMACAAAAAHGWIhD//x/hOKAAIHnigACFD/D//DwLRQABnH+A=",180:"data:video/mp4;base64,AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAL9bW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAACIAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAid0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAACIAAAAAAAAAAAAAAAAAAAAA//8AAAAAAAAAAAAAAAAAAP//AAAAAAAAAAAAAAAAAABAAAAAACAAAAAQAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAAiAAAAAAABAAAAAAGfbWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAAA8AAAAAgBVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAABSm1pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAAQpzdGJsAAAApnN0c2QAAAAAAAAAAQAAAJZhdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAACAAEABIAAAASAAAAAAAAAABFUxhdmM2MC4zMS4xMDIgbGlieDI2NAAAAAAAAAAAAAAAGP//AAAALGF2Y0MBQsAK/+EAFWdCwAraLoQAAAMABAAAAwDwPEiagAEABGjOPIAAAAAUYnRydAAAAAAAAnUQAAJ1EAAAABhzdHRzAAAAAAAAAAEAAAABAAACAAAAABxzdHNjAAAAAAAAAAEAAAABAAAAAQAAAAEAAAAUc3RzegAAAAAAAAKfAAAAAQAAABRzdGNvAAAAAAAAAAEAAAMtAAAAYnVkdGEAAABabWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAbWRpcmFwcGwAAAAAAAAAAAAAAAAtaWxzdAAAACWpdG9vAAAAHWRhdGEAAAABAAAAAExhdmY2MC4xNi4xMDAAAAAIZnJlZQAAAqdtZGF0AAACewYF//933EXpvebZSLeWLNgg2SPu73gyNjQgLSBjb3JlIDE2NCByMzEwOCAzMWUxOWY5IC0gSC4yNjQvTVBFRy00IEFWQyBjb2RlYyAtIENvcHlsZWZ0IDIwMDMtMjAyMyAtIGh0dHA6Ly93d3cudmlkZW9sYW4ub3JnL3gyNjQuaHRtbCAtIG9wdGlvbnM6IGNhYmFjPTAgcmVmPTEgZGVibG9jaz0xOjA6MCBhbmFseXNlPTB4MToweDEgbWU9aGV4IHN1Ym1lPTIgcHN5PTEgcHN5X3JkPTEuMDA6MC4wMCBtaXhlZF9yZWY9MCBtZV9yYW5nZT0xNiBjaHJvbWFfbWU9MSB0cmVsbGlzPTAgOHg4ZGN0PTAgY3FtPTAgZGVhZHpvbmU9MjEsMTEgZmFzdF9wc2tpcD0xIGNocm9tYV9xcF9vZmZzZXQ9MCB0aHJlYWRzPTEgbG9va2FoZWFkX3RocmVhZHM9MSBzbGljZWRfdGhyZWFkcz0wIG5yPTAgZGVjaW1hdGU9MSBpbnRlcmxhY2VkPTAgYmx1cmF5X2NvbXBhdD0wIHN0aXRjaGFibGU9MSBjb25zdHJhaW5lZF9pbnRyYT0wIGJmcmFtZXM9MCB3ZWlnaHRwPTAga2V5aW50PTI1MCBrZXlpbnRfbWluPTI1IHNjZW5lY3V0PTQwIGludHJhX3JlZnJlc2g9MCByY19sb29rYWhlYWQ9MTAgcmM9Y3JmIG1idHJlZT0xIGNyZj0xMC4wIHFjb21wPTAuNjAgcXBtaW49MCBxcG1heD02OSBxcHN0ZXA9NCBpcF9yYXRpbz0xLjQwIGFxPTE6MS4wMACAAAAAHGWIhD//x/hOKAAIHnigACFD/D//DwLRQABnH+A="};
+const rotSupport={};
+function probeRot(deg){return new Promise(res=>{
+  const v=document.createElement('video');v.muted=true;v.playsInline=true;v.preload='auto';
+  v.style.cssText='position:fixed;left:0;top:0;width:32px;height:32px;opacity:0;pointer-events:none';
+  document.body.appendChild(v);let done=false;
+  const fin=r=>{if(done)return;done=true;clearTimeout(to);v.remove();res(r);};
+  const to=setTimeout(()=>fin(null),5000);
+  const grab=()=>{try{
+    const vw=v.videoWidth,vh=v.videoHeight;if(!vw)return;
+    const c=document.createElement('canvas');c.width=vw;c.height=vh;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(v,0,0,vw,vh);
+    const px=(fx,fy)=>x.getImageData(Math.floor(fx*vw),Math.floor(fy*vh),1,1).data[0];
+    const tl=px(.25,.25);if(Math.max(tl,px(.75,.25),px(.75,.75),px(.25,.75))<60)return; // nothing drawn yet
+    fin(deg===180?{dims:false,draw:px(.75,.75)>tl}:{dims:vh>vw,draw:px(.75,.25)>tl});
+  }catch(e){fin(null);}};
+  v.addEventListener('loadeddata',()=>{grab();setTimeout(grab,150);setTimeout(grab,600);});
+  v.addEventListener('seeked',grab);
+  v.src=PROBES[deg];v.play().then(()=>{v.pause();grab();}).catch(()=>{});
+});}
+Promise.all([probeRot(90),probeRot(180)]).then(([a,b])=>{rotSupport[90]=rotSupport[270]=a;rotSupport[180]=b;window.__rs=rotSupport;if(vid.videoWidth){srcInfo(lastFpsTxt);memHint();sizePrev();}});
+// Auto: rotate by the file's flag only if this browser's drawImage doesn't already; swap sizes if the
+// browser reports rotated dimensions but draws unrotated pixels (or the reverse).
+function autoGeom(){
+  const m=S.meta;if(!m||!m.deg||!vid.videoWidth)return{r:0,swap:false};
+  const sup=rotSupport[m.deg];
+  if(sup){const dimsRot=m.deg%180?sup.dims:false;return{r:sup.draw?0:m.deg,swap:m.deg%180!==0&&dimsRot!==sup.draw};}
+  // probe unavailable: fall back to comparing sizes (90/270 only)
+  if(m.deg%180===0)return{r:0,swap:false};
+  const browserRotated=(vid.videoWidth>vid.videoHeight)!==(m.w>m.h);
+  return{r:browserRotated?0:m.deg,swap:false};
+}
+function geom(){
+  const vw=vid.videoWidth,vh=vid.videoHeight,sel=$('rot').value,a=sel==='auto'?autoGeom():{r:+sel,swap:false};
+  const swap=a.swap!==$('swap').checked,r=a.r;
+  const sw=swap?vh:vw,sh=swap?vw:vh;
+  return{sw,sh,r,dw:r%180?sh:sw,dh:r%180?sw:sh};
+}
+function drawRot(cx,W,H){
+  const g=geom(),k=W/g.dw,w=g.sw*k,h=g.sh*k;
+  cx.save();cx.setTransform(1,0,0,1,0,0);cx.translate(W/2,H/2);cx.rotate(g.r*Math.PI/180);
+  cx.drawImage(vid,-w/2,-h/2,w,h);cx.restore();
+}
+function srcInfo(fpsTxt){
+  if(!vid.videoWidth)return;const g=geom(),m=S.meta;
+  const rot=m&&m.deg?` · file says rotate ${m.deg}°${g.r?`, page is rotating ${g.r}°`:', browser already handles it'}`:(m?' · no rotation flag in file':'');
+  $('lStatus').textContent=`${g.dw}×${g.dh}, ${vid.duration.toFixed(1)} s${fpsTxt?', '+fpsTxt:''}${rot}.`;
+}
+let lastFpsTxt='';
+function rotChanged(){srcInfo(lastFpsTxt);memHint();sizePrev();if(nF())$('lStatus').textContent+=' Press Load frames to apply.';}
+$('rot').onchange=()=>{$('rot2').value=$('rot').value;rotChanged();};
+$('rot2').onchange=()=>{$('rot').value=$('rot2').value;rotChanged();};
+$('swap').onchange=rotChanged;
+/* Source preview: drawn on a canvas through the same rotation code used to grab frames, so what you see is what gets processed. */
+const prev=$('prev'),pvx=prev.getContext('2d');let prevRaf=0;
+function sizePrev(){if(!vid.videoWidth)return;const g=geom(),k=Math.min(1,1600/Math.max(g.dw,g.dh));
+  prev.width=Math.round(g.dw*k);prev.height=Math.round(g.dh*k);fitCanvas(prev);drawPrev();}
+function drawPrev(){if(vid.videoWidth&&prev.width){drawRot(pvx,prev.width,prev.height);drawProbes(pvx,0,0,prev.width,prev.height);}
+  const d=vid.duration||0;$('srcTime').textContent=`${vid.currentTime.toFixed(2)} / ${d.toFixed(2)} s`;
+  if(d&&!S.seekDrag)$('srcSeek').value=Math.round(vid.currentTime/d*1000);}
+function prevLoop(){cancelAnimationFrame(prevRaf);const f=()=>{if(prev.classList.contains('hide'))return;drawPrev();prevRaf=requestAnimationFrame(f);};f();}
+function showSource(){pause();out.classList.add('hide');$('player').classList.add('hide');vid.classList.remove('hide');prev.classList.remove('hide');$('srcCtl').classList.remove('hide');sizePrev();prevLoop();}
+function showResult(){vid.pause();prev.classList.add('hide');$('srcCtl').classList.add('hide');vid.classList.add('hide');out.classList.remove('hide');$('player').classList.remove('hide');}
+$('srcPlay').onclick=()=>{if(vid.paused){vid.play().catch(()=>{});}else vid.pause();};
+vid.addEventListener('play',()=>$('srcPlay').textContent='Pause');vid.addEventListener('pause',()=>$('srcPlay').textContent='Play');
+vid.addEventListener('seeked',drawPrev);
+$('srcSeek').oninput=()=>{S.seekDrag=true;if(vid.duration)vid.currentTime=+$('srcSeek').value/1000*vid.duration;};
+$('srcSeek').onchange=()=>{S.seekDrag=false;};
+$('setStart').onclick=()=>{$('start').value=vid.currentTime.toFixed(2);memHint();$('lStatus').textContent=`Clip will start at ${vid.currentTime.toFixed(2)} s.`;};
+/* Fit to width: scale the canvas up to the available width (limited by the screen height). */
+function fitCanvas(c){
+  const fit=document.querySelector('.fitChk').checked,box=c.parentElement;
+  if(!fit||!c.width){c.style.width='';c.style.maxWidth='';return;}
+  if(!box||!box.clientWidth)return; // hidden (other tab): leave as is
+  const fs=document.fullscreenElement===box,availW=box.clientWidth,availH=(fs?1:0.82)*innerHeight;
+  c.style.maxWidth='none';c.style.width=Math.floor(Math.min(availW,availH*c.width/c.height))+'px';
+}
+/* Side by side: stack vertically or horizontally, whichever shows the pair larger in the space available. */
+function stackVertical(W,H,box){
+  const availW=box.clientWidth||innerWidth,availH=(document.fullscreenElement===box?1:0.82)*innerHeight;
+  const sRow=Math.min(availW/(2*W),availH/H),sCol=Math.min(availW/W,availH/(2*H));
+  return Math.abs(sCol-sRow)<1e-6?W>=H:sCol>sRow;
+}
+const fitAll=()=>{
+  if(S.view==='side'&&nOut()&&stackVertical(S.W,S.H,$('screen'))!==S.vert){layout();drawFrame(S.idx);}
+  if(live.on&&live.view==='side'&&stackVertical(live.W,live.H,lc.parentElement)!==live.vert)liveLayout();
+  fitCanvas(prev);fitCanvas(out);fitCanvas(lc);
+};
+addEventListener('resize',()=>requestAnimationFrame(fitAll));
+document.querySelectorAll('.fitChk').forEach(ch=>ch.onchange=()=>{document.querySelectorAll('.fitChk').forEach(o=>o.checked=ch.checked);fitAll();});
+// React to width changes only, a frame later: resizing the canvas changes the box's height, which must not re-trigger.
+let lastScreenW=-1,fitQueued=false;
+const screenRO=new ResizeObserver(ents=>{const w=Math.round(ents[0].contentRect.width);
+  if(w===lastScreenW||fitQueued)return;lastScreenW=w;fitQueued=true;requestAnimationFrame(()=>{fitQueued=false;fitAll();});});
+screenRO.observe($('screen'));document.addEventListener('fullscreenchange',()=>setTimeout(fitAll,50));
+document.querySelectorAll('.fsBtn').forEach(b=>b.onclick=async()=>{
+  try{if(document.fullscreenElement)await document.exitFullscreen();else await $('screen').requestFullscreen();}
+  catch(e){b.textContent='Full screen not allowed here';setTimeout(()=>b.textContent='Full screen',2500);}});
+$('file').onchange=async()=>{
+  const f=$('file').files[0];if(!f)return;$('fname').textContent=f.name;
+  S.meta=null;Promise.race([readRotation(f),sleep(4000).then(()=>null)]).then(r=>{S.meta=r;srcInfo(lastFpsTxt);memHint();sizePrev();}).catch(()=>{});
+  pause();S.frames=[];S.outF=[];S.gpu=false;S.gpuOut=false;S.n=0;S.thumbs=[];
+  vid.src=URL.createObjectURL(f);$('empty').classList.add('hide');showSource();
+  $('lStatus').textContent=`Reading video… (${f.type||'unknown type'}, ${(f.size/1048576).toFixed(1)} MB)`;
+  clearTimeout(S.metaTimer);
+  S.metaTimer=setTimeout(()=>{if(!vid.videoWidth)$('lStatus').textContent='This viewer has not been able to open the video after 10 s. '+codecHint();},10000);
+};
+function codecHint(){
+  const t=v=>{try{return vid.canPlayType(v)||'no';}catch(e){return '?';}};
+  return `Codec support here: H.264 ${t('video/mp4; codecs="avc1.42E01E"')}, HEVC ${t('video/mp4; codecs="hvc1.1.6.L93.B0"')}, VP9 ${t('video/webm; codecs="vp9"')}. iPhone videos are often HEVC — try "Most Compatible" camera format, or open this page in Chrome/Safari.`;
+}
+vid.addEventListener('error',()=>{
+  const e=vid.error,names={1:'aborted',2:'network error',3:'decode error',4:'format not supported'};
+  if(!vid.currentSrc)return;
+  $('lStatus').textContent=`Couldn't open this video here (${e?names[e.code]||'code '+e.code:'unknown error'}${e&&e.message?': '+e.message:''}). `+codecHint();
+});
+// Show any unexpected script error instead of silently stopping.
+window.addEventListener('error',e=>{const m=String(e.message||e.error||'unknown');if(/ResizeObserver loop/.test(m))return;$('lStatus').textContent='Error: '+m;});
+window.addEventListener('unhandledrejection',e=>{$('lStatus').textContent='Error: '+((e.reason&&e.reason.message)||e.reason||'unknown');});
+vid.addEventListener('loadedmetadata',async()=>{
+  clearTimeout(S.metaTimer);
+  if(!vid.videoWidth){$('lStatus').textContent='The video opened but has no picture this viewer can decode. '+codecHint();return;}
+  $('start').max=vid.duration;$('dur').value=Math.min(6,Math.floor(vid.duration*10)/10);
+  $('loadBtn').disabled=false;
+  $('lStatus').textContent=`${vid.videoWidth}×${vid.videoHeight}, ${vid.duration.toFixed(1)} s. Detecting frame rate…`;
+  fpsDetecting=detectFps();const fps=await fpsDetecting;fpsDetecting=null;
+  if(fps){$('sfps').value=fps;}
+  lastFpsTxt=fps?fps+' fps (detected)':'frame rate unknown — check it';srcInfo(lastFpsTxt);sizePrev();
+  memHint();
+});
+function detectFps(){
+  if(!('requestVideoFrameCallback' in HTMLVideoElement.prototype))return Promise.resolve(null);
+  return new Promise(res=>{
+    const t=[];let done=false;
+    const fin=()=>{if(done)return;done=true;clearTimeout(to);vid.pause();vid.playbackRate=1;vid.currentTime=0;
+      let m=Infinity;for(let i=1;i<t.length;i++){const d=t[i]-t[i-1];if(d>1e-4&&d<m)m=d;}
+      if(!isFinite(m))return res(null);let f=1/m;
+      for(const c of[23.976,24,25,29.97,30,48,50,59.94,60,90,100,120,240])if(Math.abs(f-c)/c<0.03){f=c;break;}
+      res(Math.round(f*100)/100);};
+    const cb=(now,md)=>{t.push(md.mediaTime);if(t.length<20&&!done)vid.requestVideoFrameCallback(cb);else fin();};
+    const to=setTimeout(fin,3000);
+    vid.requestVideoFrameCallback(cb);vid.playbackRate=0.5;
+    vid.play().catch(()=>{done=true;clearTimeout(to);res(null);});
+  });
+}
+function procSize(){const g=geom(),pw=Math.min(+$('pw').value,g.dw);const W=Math.round(pw/2)*2;const H=Math.round(W*g.dh/g.dw/2)*2;return[W,H];}
+function memHint(){if(!vid.videoWidth)return;const [W,H]=procSize();const n=Math.floor(+$('dur').value*+$('sfps').value);
+  let mb=Math.round(W*H*4*n*2/1048576);
+  if(wantGPU()&&GPUF){const e=GLEngine.estimate(W,H,n,GPUF.fmt.bytes),g=Math.round((e.work+e.frames)/1048576);
+    const gw=g>6000?' ⚠ Very large — may exceed the browser\'s GPU memory limit.':g>1500?' ⚠ Fine on a desktop GPU; too much for most phones.':'';
+    const cMB=Math.min(cacheBudgetMB(),Math.round(W*H*4*n/1048576));
+    $('memHint').textContent=`${n} frames at ${W}×${H} ≈ ${g} MB of GPU memory (frames ${Math.round(e.frames/1048576)} MB + working ${Math.round(e.work/1048576)} MB), plus up to ${cMB} MB of cache.${gw} Slow-mo factor: if a 240 fps clip plays back at 30 fps, enter 8.`;
+    $('memHint').style.color=gw?'var(--amb)':'';return;}
+  const warn=mb>1500?' ⚠ Too much for a phone and risky on a PC — shorten the clip or lower the width.':mb>500?' ⚠ May crash a phone browser — fine on most PCs.':'';
+  $('memHint').textContent=`${n} frames at ${W}×${H} ≈ ${mb} MB in memory.${warn} Slow-mo factor: if a 240 fps clip plays back at 30 fps, enter 8.`;
+  $('memHint').style.color=warn?'var(--amb)':'';}
+['dur','sfps','pw'].forEach(id=>$(id).addEventListener('input',memHint));
+$('cacheSel').addEventListener('change',()=>{applyCache();memHint();if(S.gpuOut&&!S.playing)drawFrame(S.idx);});
+$('engine').addEventListener('change',()=>{memHint();const g=getGPU('F');engInfo(g?gpuSummary(g)+(wantGPU()?'':' (not in use)'):'GPU unavailable ('+gpuErr+') — using the CPU engine.');if(nF())$('lStatus').textContent+=' Press Load frames to switch engine.';});
+['sfps','slow'].forEach(id=>$(id).addEventListener('input',()=>{renderProbes();checkNyq();}));
+
+const hasRVFC='requestVideoFrameCallback' in HTMLVideoElement.prototype;
+// Resolve only once the seeked frame has actually been decoded/presented (rVFC), with fallbacks.
+function seekTo(t){return new Promise(res=>{
+  let finished=false,to1,to2;
+  const done=()=>{if(finished)return;finished=true;vid.removeEventListener('seeked',onSeeked);clearTimeout(to1);clearTimeout(to2);res();};
+  const onSeeked=()=>{clearTimeout(to2);to2=setTimeout(done,hasRVFC?400:60);};
+  vid.addEventListener('seeked',onSeeked);
+  if(hasRVFC)vid.requestVideoFrameCallback(()=>setTimeout(done,0));
+  to1=setTimeout(done,3000);
+  vid.currentTime=t;});}
+function looksBlank(d){let s=0,c=0;for(let j=0;j<d.length;j+=4*97){s+=d[j]+d[j+1]+d[j+2];c++;}return s/c<3;}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+/* ---- Fast frame loading: demux MP4/MOV with mp4box.js and decode with WebCodecs, each frame once, in order.
+   Falls back to seeking the <video> element when this isn't possible. ---- */
+let mp4boxP=null;
+function loadMp4box(){if(window.MP4Box)return Promise.resolve(true);if(mp4boxP)return mp4boxP;
+  mp4boxP=new Promise(res=>{const sc=document.createElement('script');sc.src='https://cdn.jsdelivr.net/npm/mp4box@0.5.4/dist/mp4box.all.min.js';
+    sc.onload=()=>res(!!window.MP4Box);sc.onerror=()=>{mp4boxP=null;res(false);};document.head.appendChild(sc);setTimeout(()=>res(!!window.MP4Box),10000);});
+  return mp4boxP;}
+// Rotation the browser applies when it draws the <video> (so decoded frames, which are never rotated, can match the preview).
+function browserRot(){const m=S.meta;if(!m||!m.deg)return 0;const sup=rotSupport[m.deg];if(sup)return sup.draw?m.deg:0;
+  if(m.deg%180===0)return m.deg;return((vid.videoWidth>vid.videoHeight)!==(m.w>m.h))?m.deg:0;}
+function drawRaw(cx,W,H,frame,rot){const fw=frame.displayWidth,fh=frame.displayHeight,k=W/(rot%180?fh:fw);
+  cx.save();cx.setTransform(1,0,0,1,0,0);cx.translate(W/2,H/2);cx.rotate(rot*Math.PI/180);cx.drawImage(frame,-fw*k/2,-fh*k/2,fw*k,fh*k);cx.restore();}
+// Calls onFrame(i, videoFrame, rotation) for i = 0..n-1 (frame shown at time st+(i+0.5)/fps). Returns 'ok' or a reason it can't.
+async function decodeFrames(file,st,len,fps,n,onFrame,onProg){
+  if(!('VideoDecoder' in window))return 'this browser has no WebCodecs';
+  if(!(/\.(mp4|m4v|mov)$/i.test(file.name)||/mp4|quicktime/i.test(file.type)))return 'not an MP4/MOV file';
+  if(!await loadMp4box())return 'could not load the MP4 reader';
+  const rot=((browserRot()+geom().r)%360+360)%360,mp4=MP4Box.createFile(),CH=4<<20,samples=[];let info=null,perr=null;
+  mp4.onReady=i=>{info=i;};mp4.onError=e=>{perr=e;};mp4.onSamples=(id,u,ss)=>{for(const x of ss)samples.push(x);};
+  let pos=0;
+  while(!info&&!perr&&pos<file.size){const b=await file.slice(pos,pos+CH).arrayBuffer();b.fileStart=pos;const nx=mp4.appendBuffer(b);pos=nx>pos?nx:pos+b.byteLength;}
+  if(!info)return 'could not read the MP4 structure';
+  const track=info.videoTracks[0];if(!track)return 'no video track';
+  const trak=mp4.getTrackById(track.id);
+  // Edit list: the media time where playback starts (and any initial empty edit), as the browser's player applies it.
+  let eoff=0;try{const ents=(trak.edts&&trak.edts.elst&&trak.edts.elst.entries)||[],mts=mp4.moov.mvhd.timescale,tts=trak.mdia.mdhd.timescale;
+    for(const en of ents){if(en.media_time===-1){eoff-=en.segment_duration/mts;continue;}eoff+=en.media_time/tts;break;}}catch(e){eoff=0;}
+  const entry=trak.mdia.minf.stbl.stsd.entries[0],box=entry.avcC||entry.hvcC||entry.vpcC||entry.av1C;let description;
+  if(box){const ds=new DataStream(undefined,0,DataStream.BIG_ENDIAN);box.write(ds);description=new Uint8Array(ds.buffer,8);}
+  const cfg={codec:track.codec,codedWidth:track.video.width,codedHeight:track.video.height,description};
+  try{if(!(await VideoDecoder.isConfigSupported(cfg)).supported)return `codec ${track.codec} not supported by WebCodecs here`;}catch(e){return 'codec check failed';}
+  const want=i=>st+(i+0.5)/fps;let w=0,prev=null,derr=null;
+  const dec=new VideoDecoder({output:f=>{const tf=f.timestamp/1e6;
+      if(prev){while(w<n&&want(w)<tf){onFrame(w,prev,rot);w++;}prev.close();}prev=f;},error:e=>{derr=e;}});
+  dec.configure(cfg);
+  mp4.setExtractionOptions(track.id,null,{nbSamples:40});pos=mp4.seek(st+eoff,true).offset;mp4.start();
+  const end=st+len+0.5;let fed=false,stop=false;
+  try{
+    while(!stop&&w<n){
+      if(derr)throw derr;
+      while(samples.length&&!stop){const x=samples.shift(),t=x.cts/x.timescale-eoff;
+        if(fed&&t>end){stop=true;break;}
+        dec.decode(new EncodedVideoChunk({type:x.is_sync?'key':'delta',timestamp:Math.round(1e6*t),duration:Math.round(1e6*x.duration/x.timescale),data:x.data}));fed=true;
+        mp4.releaseUsedSamples(track.id,x.number);
+        while(dec.decodeQueueSize>12)await new Promise(r=>dec.addEventListener('dequeue',r,{once:true}));
+        if(derr)throw derr;}
+      if(stop||w>=n)break;
+      if(pos>=file.size){await new Promise(r=>setTimeout(r,0));if(!samples.length)break;continue;}
+      const b=await file.slice(pos,pos+CH).arrayBuffer();b.fileStart=pos;const nx=mp4.appendBuffer(b);pos=nx>pos?nx:pos+b.byteLength;
+      onProg(w/n);
+    }
+    await dec.flush();
+    if(prev){while(w<n){onFrame(w,prev,rot);w++;}prev.close();prev=null;}
+  }finally{try{if(prev)prev.close();}catch(e){}try{dec.close();}catch(e){}try{mp4.stop();}catch(e){}}
+  if(derr)throw derr;
+  return w>=n?'ok':'ran out of frames';
+}
+$('loadBtn').onclick=async()=>{
+  pause();$('loadBtn').disabled=$('magBtn').disabled=$('specBtn').disabled=true;
+  // The video must be on screen while frames are grabbed: some phones return black frames from a hidden video.
+  showSource();
+  if(fpsDetecting)await fpsDetecting;
+  try{await vid.play();vid.pause();}catch(e){}
+  const [W,H]=procSize();S.W=W;S.H=H;
+  const fps=+$('sfps').value||30,st=Math.max(0,+$('start').value||0);
+  const len=Math.min(+$('dur').value||6,vid.duration-st);
+  const n=Math.max(2,Math.floor(len*fps));
+  const c=document.createElement('canvas');c.width=W;c.height=H;const cx=c.getContext('2d',{willReadFrequently:true});
+  S.frames=[];S.outF=[];S.thumbs=[];S.gpu=false;S.gpuOut=false;S.n=0;let blank=0,prevD=null;
+  // GPU: frames go to video memory; a small CPU thumbnail of each is kept for the whole-clip spectrum.
+  let G=null;
+  if(wantGPU()){G=getGPU('F');
+    if(G){try{G.alloc(W,H,n);G.setCacheBudget(cacheBudgetMB()*1048576);S.gpu=true;S.n=n;}catch(e){G=null;engInfo('GPU could not hold this clip ('+(e.message||e)+') — using the CPU engine.');}}
+    else engInfo('GPU unavailable ('+gpuErr+') — using the CPU engine.');}
+  const tW=Math.min(192,W),tH=Math.max(2,Math.round(tW*H/W)),tc=document.createElement('canvas');tc.width=tW;tc.height=tH;
+  const tcx=tc.getContext('2d',{willReadFrequently:true});S.tW=tW;S.tH=tH;
+  const store=(i,d)=>{
+    if(looksBlank(d)){blank++;if(prevD)d=prevD.slice();}
+    prevD=d;
+    if(S.gpu){G.upload(i,d);tcx.drawImage(c,0,0,tW,tH);S.thumbs[i]=tcx.getImageData(0,0,tW,tH).data;}
+    else S.frames[i]=d;};
+  const t0=performance.now();let how='seeking',why='';
+  const file=$('file').files[0];
+  if(file&&$('fastLoad').checked){
+    $('lStatus').textContent='Decoding…';
+    try{const r=await decodeFrames(file,st,len,fps,n,(i,f,rot)=>{drawRaw(cx,W,H,f,rot);store(i,cx.getImageData(0,0,W,H).data);},
+        f=>{setProg($('lProg'),f);$('lStatus').textContent=`Decoding frame ${Math.round(f*n)} / ${n}`;});
+      if(r==='ok')how='direct decode';else why=r;}
+    catch(e){why='decoder error: '+(e.message||e);}
+    if(how!=='direct decode'){S.frames=[];S.thumbs=[];blank=0;prevD=null;}
+  }
+  if(how==='seeking')for(let i=0;i<n;i++){
+    await seekTo(st+(i+0.5)/fps);
+    drawRot(cx,W,H);let d=cx.getImageData(0,0,W,H).data;
+    for(let r=0;r<4&&looksBlank(d);r++){await sleep(80*(r+1));drawRot(cx,W,H);d=cx.getImageData(0,0,W,H).data;}
+    store(i,d);
+    if(i%3===0){setProg($('lProg'),i/n);$('lStatus').textContent=`Loading frame ${i+1} / ${n}${why?' (slow method: '+why+')':''}`;await tick();}
+  }
+  setProg($('lProg'),null);S.fsAtLoad=fps;
+  $('lStatus').textContent=`${n} frames loaded at ${W}×${H}${S.gpu?' into GPU memory':''} in ${((performance.now()-t0)/1000).toFixed(1)} s (${how}${why?' — fast decode unavailable: '+why:''}).`+(blank?` Warning: ${blank} frame(s) came back black from the browser${blank>n/2?' — try Load frames again, or open this page in Safari/Chrome':''}.`:'');
+  $('loadBtn').disabled=false;$('magBtn').disabled=$('specBtn').disabled=false;
+  analyse();computeProbes();
+};
+
+$('magBtn').onclick=async()=>{
+  if(!nF())return;pause();
+  if(S.gpu){GPUF.setParams(readParams(realFs()));S.gpuOut=true;
+    $('mStatus').textContent=`GPU · amplified live as it plays — settings apply instantly · band ${GPUF.band[0].toFixed(2)}–${GPUF.band[1].toFixed(2)} Hz · jumps need ${GPUF.K} frames of run-up (${(GPUF.K/realFs()).toFixed(1)} s)`;
+    $('benchBtn').classList.remove('hide');showPlayer();return;}
+  $('magBtn').disabled=true;
+  const {W,H}=S,m=makeMag(W,H,ampMode);m.setParams(readParams(realFs()));
+  const n=S.frames.length,t0=performance.now();
+  for(let i=0;i<n;i++){
+    if(!S.outF[i]||S.outF[i].length!==W*H*4)S.outF[i]=new Uint8ClampedArray(W*H*4);
+    m.process(S.frames[i],S.outF[i]);
+    if(i%4===0){setProg($('mProg'),i/n);await tick();}
+  }
+  S.outF.length=n;setProg($('mProg'),null);
+  $('mStatus').textContent=`Done in ${((performance.now()-t0)/1000).toFixed(1)} s · band ${m.band[0].toFixed(2)}–${m.band[1].toFixed(2)} Hz · ${m.mode==='colour'?'colour, averaging ÷'+2**m.level:'motion, '+m.L+' pyramid levels'}`;
+  $('magBtn').disabled=false;showPlayer();
+};
+
+/* ---- viewer ---- */
+let scratch=null,motionBuf=null;
+function layout(){
+  const {W,H}=S,side=S.view==='side',vert=S.vert=stackVertical(W,H,$('screen'));
+  out.width=side&&!vert?W*2:W;out.height=side&&vert?H*2:H;
+  scratch=new ImageData(W,H);motionBuf=new Uint8ClampedArray(W*H*4);fitCanvas(out);
+}
+function drawFrame(i){
+  const n=nOut();if(!n)return;i=Math.min(n-1,Math.max(0,i|0));const {W,H}=S;
+  if(S.gpu){
+    if(S.view!=='orig')GPUF.seekTo(i);
+    const cv=GPUF.render({view:S.view,layer:i,side:S.view==='side',vert:S.vert});octx.drawImage(cv,0,0);
+    if(S.view==='side'){const vert=S.vert;octx.font='600 13px IBM Plex Sans,sans-serif';octx.fillStyle='rgba(0,0,0,.55)';
+      octx.fillRect(6,6,62,20);octx.fillRect((vert?0:W)+6,(vert?H:0)+6,74,20);octx.fillStyle='#fff';octx.fillText('Original',12,21);octx.fillText('Amplified',(vert?0:W)+12,(vert?H:0)+21);
+      drawProbes(octx,0,0,W,H);drawProbes(octx,vert?0:W,vert?H:0,W,H);}else drawProbes(octx,0,0,W,H);
+    $('scrub').value=i;const cm=GPUF.cacheBudget>0?` · cache ${GPUF.cMap.size}/${n} frames, ${Math.round(GPUF.cacheBytes()/1048576)} MB${GPUF.cCap!=null?' (GPU full)':''}${GPUF.hit?' · from cache':''}`:'';
+    $('pStatus').textContent=`Frame ${i+1}/${n} · t = ${(i/S.fsAtLoad).toFixed(2)} s · GPU${cm}`;return;}
+  const o=S.frames[i],a=S.outF[i];if(!o||!a)return;
+  if(S.view==='amp')scratch.data.set(a);
+  else if(S.view==='orig')scratch.data.set(o);
+  else if(S.view==='motion'){const d=scratch.data;for(let j=0;j<d.length;j+=4){d[j]=128+a[j]-o[j];d[j+1]=128+a[j+1]-o[j+1];d[j+2]=128+a[j+2]-o[j+2];d[j+3]=255;}}
+  if(S.view==='side'){
+    scratch.data.set(o);octx.putImageData(scratch,0,0);
+    scratch.data.set(a);const vert=S.vert;octx.putImageData(scratch,vert?0:W,vert?H:0);
+    octx.font='600 13px IBM Plex Sans,sans-serif';octx.fillStyle='rgba(0,0,0,.55)';
+    octx.fillRect(6,6,62,20);octx.fillRect((vert?0:W)+6,(vert?H:0)+6,74,20);
+    octx.fillStyle='#fff';octx.fillText('Original',12,21);octx.fillText('Amplified',(vert?0:W)+12,(vert?H:0)+21);
+  }else octx.putImageData(scratch,0,0);
+  if(S.view==='side'){drawProbes(octx,0,0,W,H);drawProbes(octx,S.vert?0:W,S.vert?H:0,W,H);}else drawProbes(octx,0,0,W,H);
+  $('scrub').value=i;
+  $('pStatus').textContent=`Frame ${i+1}/${n} · t = ${(i/S.fsAtLoad).toFixed(2)} s`;
+}
+function showPlayer(){
+  showResult();
+  $('scrub').max=nOut()-1;layout();S.idx=0;drawFrame(0);play();
+}
+let raf=0,tStart=0,iStart=0;
+function play(){
+  if(!nOut())return;if(!$('loop').checked&&S.idx>=nOut()-1)S.idx=0;
+  S.playing=true;$('playBtn').textContent='Pause';tStart=performance.now();iStart=S.idx;cancelAnimationFrame(raf);raf=requestAnimationFrame(loop);}
+function pause(){S.playing=false;$('playBtn').textContent='Play';cancelAnimationFrame(raf);}
+function loop(){
+  if(!S.playing)return;raf=requestAnimationFrame(loop);
+  const n=nOut();if(!n)return;
+  // performance.now(), not the rAF timestamp: the latter can be earlier than tStart and give a negative frame.
+  let i=iStart+Math.max(0,Math.floor((performance.now()-tStart)/1000*S.fsAtLoad*+$('speed').value));
+  if(i>=n){if($('loop').checked)i%=n;else{S.idx=n-1;drawFrame(n-1);pause();return;}}
+  if(i!==S.idx){S.idx=i;drawFrame(i);}
+}
+$('playBtn').onclick=()=>S.playing?pause():play();
+$('speed').onchange=()=>{if(S.playing)play();};
+$('scrub').oninput=()=>{pause();S.idx=+$('scrub').value;drawFrame(S.idx);};
+$('views').onclick=e=>{const b=e.target.closest('button');if(!b)return;
+  [...$('views').children].forEach(x=>x.classList.toggle('on',x===b));S.view=b.dataset.v;layout();drawFrame(S.idx);};
+$('backBtn').onclick=showSource;
+
+$('exportBtn').onclick=async()=>{
+  const mime=pickMime();
+  if(!mime||!out.captureStream){$('pStatus').textContent='This browser cannot record video.';return;}
+  pause();$('exportBtn').disabled=true;
+  const fps=S.fsAtLoad*+$('speed').value;
+  const stream=out.captureStream(Math.min(60,Math.round(fps)));
+  const rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:8e6});const chunks=[];
+  rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+  const stopped=new Promise(r=>rec.onstop=r);
+  rec.start(250);
+  const n=nOut(),t0=performance.now();
+  for(let i=0;i<n;i++){
+    drawFrame(i);$('pStatus').textContent=`Recording ${i+1}/${n}…`;
+    const due=t0+(i+1)*1000/fps;await new Promise(r=>setTimeout(r,Math.max(0,due-performance.now())));
+  }
+  rec.stop();await stopped;
+  const ext=mime.includes('mp4')?'mp4':'webm';
+  const blob=new Blob(chunks,{type:mime.split(';')[0]});
+  $('pStatus').textContent=await saveBlob(blob,`motion-amplified-${S.view}.${ext}`);
+  $('exportBtn').disabled=false;
+};
+
+/* ---- spectrum ---- */
+function fft(re,im){const n=re.length;
+  for(let i=1,j=0;i<n;i++){let b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j){[re[i],re[j]]=[re[j],re[i]];[im[i],im[j]]=[im[j],im[i]];}}
+  for(let len=2;len<=n;len<<=1){const ang=-2*Math.PI/len,wr=Math.cos(ang),wi=Math.sin(ang);
+    for(let i=0;i<n;i+=len){let cr=1,ci=0;
+      for(let k=0;k<len/2;k++){const a=i+k,b=a+len/2,tr=re[b]*cr-im[b]*ci,ti=re[b]*ci+im[b]*cr;
+        re[b]=re[a]-tr;im[b]=im[a]-ti;re[a]+=tr;im[a]+=ti;const nr=cr*wr-ci*wi;ci=cr*wi+ci*wr;cr=nr;}}}}
+async function analyse(){
+  const F=S.gpu?S.thumbs:S.frames,n=F.length;if(n<8)return;
+  $('sStatus').textContent='Analysing…';await tick();
+  const W=S.gpu?S.tW:S.W,H=S.gpu?S.tH:S.H,step=Math.max(2,Math.round(Math.sqrt(W*H/2500)));
+  const pts=[];for(let y=step>>1;y<=H-step;y+=step)for(let x=step>>1;x<=W-step;x+=step)pts.push((y*W+x)*4);
+  let N=256;while(N<n)N<<=1;
+  const pow=new Float64Array(N/2),re=new Float64Array(N),im=new Float64Array(N),ser=new Float64Array(n);
+  const win=new Float64Array(n);for(let t=0;t<n;t++)win[t]=0.5-0.5*Math.cos(2*Math.PI*t/(n-1));
+  const tc=(n-1)/2;let stt=0;for(let t=0;t<n;t++)stt+=(t-tc)**2;
+  for(let p=0;p<pts.length;p++){const o=pts[p];let mean=0;
+    if(ampMode==='colour'){const bs=Math.max(1,step>>1);
+      for(let t=0;t<n;t++){const d=F[t];let v=0;for(let yy=0;yy<bs;yy++){const r=o+yy*W*4;for(let xx=0;xx<bs;xx++)v+=d[r+xx*4+1];}v/=bs*bs;ser[t]=v;mean+=v;}}
+    else for(let t=0;t<n;t++){const d=F[t];const v=0.299*d[o]+0.587*d[o+1]+0.114*d[o+2];ser[t]=v;mean+=v;}
+    mean/=n;let sl=0;for(let t=0;t<n;t++)sl+=(t-tc)*(ser[t]-mean);sl/=stt;
+    re.fill(0);im.fill(0);for(let t=0;t<n;t++)re[t]=(ser[t]-mean-sl*(t-tc))*win[t];
+    fft(re,im);for(let k=1;k<N/2;k++)pow[k]+=re[k]*re[k]+im[k]*im[k];
+    if(p%400===0)await tick();}
+  S.spec={pow,N,fsLoad:S.fsAtLoad};
+  $('sStatus').textContent='';drawSpec();
+}
+$('specBtn').onclick=analyse;
+/* ---- probes: local displacement (Lucas–Kanade, motion mode) or local colour (colour mode) ---- */
+const PCOL=['#ff5d73','#4cc9f0','#ffd166','#b388ff','#06d6a0','#f78c6b'];
+const probes=[];let probeN=0;
+function seriesSpectrum(ser){
+  const n=ser.length;let N=256;while(N<n)N<<=1;
+  const re=new Float64Array(N),im=new Float64Array(N);
+  for(let t=0;t<n;t++)re[t]=ser[t]*(0.5-0.5*Math.cos(2*Math.PI*t/(n-1)));
+  fft(re,im);const pow=new Float64Array(N/2);for(let k=1;k<N/2;k++)pow[k]=re[k]*re[k]+im[k]*im[k];return{pow,N,n};
+}
+function detrend(a){const n=a.length,tc=(n-1)/2;let m=0,stt=0,sl=0;for(let t=0;t<n;t++)m+=a[t];m/=n;
+  for(let t=0;t<n;t++){stt+=(t-tc)**2;sl+=(t-tc)*(a[t]-m);}sl/=stt;const o=new Float64Array(n);for(let t=0;t<n;t++)o[t]=a[t]-m-sl*(t-tc);return o;}
+const isLive=()=>$('tabLive').classList.contains('on');
+const probeRadius=(W,H)=>Math.max(3,Math.round(+$('probeSize').value*Math.min(W,H)));
+function probeROI(pr,W,H){
+  const R=probeRadius(W,H),cx=Math.round(pr.u*(W-1)),cy=Math.round(pr.v*(H-1));
+  const x0=Math.max(0,cx-R),x1=Math.min(W-1,cx+R),y0=Math.max(0,cy-R),y1=Math.min(H-1,cy+R),w=x1-x0+1,h=y1-y0+1;
+  return{R,cx,cy,x0,x1,y0,y1,w,h,m:w*h};
+}
+// Copy a probe's patch luminance into dst; return the patch's mean green.
+function roiLum(d,W,r,dst){let k=0,g=0;
+  for(let y=r.y0;y<=r.y1;y++)for(let x=r.x0;x<=r.x1;x++){const j=(y*W+x)*4;dst[k++]=0.299*d[j]+0.587*d[j+1]+0.114*d[j+2];g+=d[j+1];}
+  return g/r.m;}
+// L: n patches of m luminance values; G: n mean-green values.
+function probeFromStack(L,G,n,r,kind){
+  const {R,cx,cy,x0,y0,w,h,m}=r;
+  if(kind==='colour'){
+    const s=detrend(G);let ss=0;for(const v of s)ss+=v*v;
+    return{kind:'colour',s,sp:seriesSpectrum(s),rms:Math.sqrt(ss/n)};
+  }
+  const ref=new Float64Array(m);
+  for(let t=0;t<n;t++){const o=t*m;for(let k=0;k<m;k++)ref[k]+=L[o+k];}
+  for(let k=0;k<m;k++)ref[k]/=n;
+  // Gradients of the mean patch, Gaussian-weighted, interior pixels only.
+  const sg=R/2,idx=[],gx=[],gy=[];let Sxx=0,Sxy=0,Syy=0,wsum=0;
+  for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const k=y*w+x;
+    const ix=(ref[k+1]-ref[k-1])/2,iy=(ref[k+w]-ref[k-w])/2,dx=x0+x-cx,dy=y0+y-cy,g=Math.exp(-(dx*dx+dy*dy)/(2*sg*sg));
+    idx.push(k);gx.push(ix*g);gy.push(iy*g);wsum+=g;Sxx+=g*ix*ix;Sxy+=g*ix*iy;Syy+=g*iy*iy;}
+  const det=Sxx*Syy-Sxy*Sxy,tr=Sxx+Syy;
+  if(tr/(wsum||1)<0.3)return{kind:'flat'};
+  const weak=!(det>1e-6)||det/(tr*tr)<0.02; // only one edge direction: motion along the edge is invisible
+  const DX=new Float64Array(n),DY=new Float64Array(n);
+  for(let t=0;t<n;t++){const o=t*m;let bx=0,by=0;
+    for(let q=0;q<idx.length;q++){const it=L[o+idx[q]]-ref[idx[q]];bx+=gx[q]*it;by+=gy[q]*it;}
+    if(!weak){DX[t]=-(Syy*bx-Sxy*by)/det;DY[t]=-(-Sxy*bx+Sxx*by)/det;}
+    else{DX[t]=-bx/tr;DY[t]=-by/tr;} // normal-flow estimate along the dominant gradient
+  }
+  const dx=detrend(DX),dy=detrend(DY);let cxx=0,cyy=0,cxy=0;
+  for(let t=0;t<n;t++){cxx+=dx[t]*dx[t];cyy+=dy[t]*dy[t];cxy+=dx[t]*dy[t];}
+  const th=0.5*Math.atan2(2*cxy,cxx-cyy),c=Math.cos(th),sn=Math.sin(th),s=new Float64Array(n);let ss=0,mn=Infinity,mx=-Infinity;
+  for(let t=0;t<n;t++){s[t]=dx[t]*c+dy[t]*sn;ss+=s[t]*s[t];if(s[t]<mn)mn=s[t];if(s[t]>mx)mx=s[t];}
+  return{kind:'motion',s,sp:seriesSpectrum(s),rms:Math.sqrt(ss/n),pp:mx-mn,angle:((-th*180/Math.PI)%180+180)%180,weak};
+}
+function analyseProbe(pr){
+  const n=nF();if(n<8)return null;const {W,H}=S,r=probeROI(pr,W,H);if(r.w<3||r.h<3)return null;
+  const L=new Float32Array(n*r.m),G=new Float64Array(n),tmp=new Float32Array(r.m);
+  if(S.gpu){const buf=new Uint8Array(r.m*4),rl={x0:0,y0:0,x1:r.w-1,y1:r.h-1,m:r.m};
+    for(let t=0;t<n;t++){GPUF.readPatch(t,r.x0,r.y0,r.w,r.h,buf);G[t]=roiLum(buf,r.w,rl,tmp);L.set(tmp,t*r.m);}}
+  else{const F=S.frames;for(let t=0;t<n;t++){G[t]=roiLum(F[t],W,r,tmp);L.set(tmp,t*r.m);}}
+  return probeFromStack(L,G,n,r,ampMode);
+}
+/* Live probes: each keeps a rolling history of its patch; results refresh about once a second. */
+function liveProbeReset(){for(const p of probes){p.live=null;p.res=null;}}
+function liveProbeFeed(src){
+  const {W,H}=live,cap=Math.max(16,Math.round(+$('probeWin').value*live.fsUsed)),R=probeRadius(W,H);
+  for(const p of probes){
+    if(!p.live||p.live.W!==W||p.live.H!==H||p.live.R!==R){const r=probeROI(p,W,H);p.live={r,W,H,R,buf:[],g:[]};}
+    const Lv=p.live;if(Lv.r.w<3||Lv.r.h<3)continue;
+    const a=new Float32Array(Lv.r.m);Lv.g.push(roiLum(src,W,Lv.r,a));Lv.buf.push(a);
+    while(Lv.buf.length>cap){Lv.buf.shift();Lv.g.shift();}
+  }
+}
+function liveProbeUpdate(){
+  for(const p of probes){const Lv=p.live;
+    if(!Lv||Lv.buf.length<16){p.res=null;continue;}
+    const n=Lv.buf.length,m=Lv.r.m,L=new Float32Array(n*m);Lv.buf.forEach((a,t)=>L.set(a,t*m));
+    p.res=probeFromStack(L,Float64Array.from(Lv.g),n,Lv.r,ampMode);if(p.res)p.res.fs=live.fsUsed;
+  }
+  renderProbes();
+}
+function computeProbes(){
+  if(isLive()){liveProbeReset();renderProbes();return;}
+  for(const p of probes)p.res=nF()?analyseProbe(p):null;renderProbes();
+}
+const probeFs=r=>r&&r.fs?r.fs:S.fsAtLoad*(+$('slow').value||1);
+function probePeak(p){if(!p.res||!p.res.sp)return 0;const fs=probeFs(p.res),{pow,N}=p.res.sp,df=fs/N,lo=Math.max(2,Math.ceil(0.1/df));
+  let b=lo;for(let k=lo;k<N/2;k++)if(pow[k]>pow[b])b=k;return b*df;}
+function renderProbes(){
+  const list=$('probeList');
+  list.innerHTML=probes.map((p,i)=>{const r=p.res;
+    const txt=!r?(isLive()?(live.on?'collecting history…':'start the camera to measure'):nF()?'probe off the image':'load frames to measure'):r.kind==='flat'?'no detail here to track — move it onto an edge or texture':
+      r.kind==='colour'?`peak ${probePeak(p).toFixed(2)} Hz · colour ±${r.rms.toFixed(2)} rms`:
+      `peak ${probePeak(p).toFixed(2)} Hz · ${r.rms.toFixed(3)} px rms, ${r.pp.toFixed(2)} px p-p at ${r.angle.toFixed(0)}°${r.weak?' · single edge, so only motion across it':''}`;
+    return `<div class="prow"><i style="background:${p.col}"></i><b>P${p.id}</b><span>${txt}</span>${r&&r.kind!=='flat'?`<button data-use="${i}">Use peak</button>`:''}<button data-del="${i}" aria-label="Remove probe">✕</button></div>`;}).join('');
+  drawSpec();drawTrace();redrawView();
+}
+$('probeList').onclick=e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.del!=null){probes.splice(+b.dataset.del,1);renderProbes();}
+  else if(b.dataset.use!=null){const f=probePeak(probes[+b.dataset.use]);$('fl').value=(f*0.8).toFixed(2);$('fh').value=(f*1.2).toFixed(2);$('preset').value='';onParams();}};
+$('probeClear').onclick=()=>{probes.length=0;renderProbes();};
+$('probeSize').onchange=computeProbes;
+function redrawView(){if(isLive())return;if(!prev.classList.contains('hide'))drawPrev();else if(!out.classList.contains('hide')&&!S.playing)drawFrame(S.idx);}
+// Markers on a frame drawn at (ox,oy) with size w×h on context c.
+function drawProbes(c,ox,oy,w,h){
+  if(!probes.length)return;const R=probeRadius(w,h);c.save();c.lineWidth=Math.max(1.5,w/320);c.font=`600 ${Math.max(11,Math.round(w/45))}px IBM Plex Sans,sans-serif`;
+  for(const p of probes){const x=ox+p.u*w,y=oy+p.v*h;
+    c.strokeStyle='rgba(0,0,0,.6)';c.beginPath();c.arc(x,y,R+c.lineWidth,0,7);c.stroke();
+    c.strokeStyle=p.col;c.beginPath();c.arc(x,y,R,0,7);c.stroke();
+    c.fillStyle=p.col;c.fillText('P'+p.id,x+R+3,y-R+4);}
+  c.restore();
+}
+function tapImage(c,e){
+  const r=c.getBoundingClientRect();let x=(e.clientX-r.left)/r.width*c.width,y=(e.clientY-r.top)/r.height*c.height,w=c.width,h=c.height;
+  if(c===out){w=S.W;h=S.H;if(S.view==='side'){if(S.vert){if(y>=h)y-=h;}else if(x>=w)x-=w;}}
+  if(c===lc){if(!live.on)return;w=live.W;h=live.H;if(live.view==='side'){if(live.vert){if(y>=h)y-=h;}else if(x>=w)x-=w;}}
+  const u=x/w,v=y/h;if(u<0||u>1||v<0||v>1)return;
+  const R=probeRadius(w,h);
+  const hit=probes.findIndex(p=>Math.hypot((p.u-u)*w,(p.v-v)*h)<=R*1.3);
+  if(hit>=0)probes.splice(hit,1);
+  else{if(probes.length>=6){$('sStatus').textContent='Up to 6 probes — remove one first.';return;}
+    const used=new Set(probes.map(p=>p.col));const p={u,v,id:++probeN,col:PCOL.find(c=>!used.has(c))||PCOL[0]};
+    p.res=!isLive()&&nF()?analyseProbe(p):null;probes.push(p);}
+  $('sStatus').textContent='';renderProbes();
+}
+prev.addEventListener('click',e=>tapImage(prev,e));out.addEventListener('click',e=>tapImage(out,e));
+const trace=$('trace');
+const plotMode=()=>$('plotMode').value;
+function drawTrace(){const t=plotMode()==='time';$('traceFig').classList.toggle('hide',t);if(!t)drawTraceOn(trace);}
+function drawTraceOn(cv){
+  const r=cv.getBoundingClientRect(),dpr=devicePixelRatio||1;if(!r.width)return;cv.width=r.width*dpr;cv.height=r.height*dpr;
+  const c=cv.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);const W=r.width,H=r.height;c.clearRect(0,0,W,H);
+  c.font='12px IBM Plex Mono,monospace';const act=probes.filter(p=>p.res&&p.res.s);
+  if(!act.length){c.fillStyle='#8d989f';c.fillText('Probe movement over time appears here',12,H/2+4);return;}
+  let mx=1e-9;for(const p of act)for(const v of p.res.s)mx=Math.max(mx,Math.abs(v));
+  c.strokeStyle='#2d353b';c.beginPath();c.moveTo(0,H/2);c.lineTo(W,H/2);c.stroke();
+  for(const p of act){c.strokeStyle=p.col;c.lineWidth=1.3;c.beginPath();
+    const n=p.res.s.length;p.res.s.forEach((v,t)=>{const X=t/(n-1)*(W-8)+4,Y=H/2-v/mx*(H/2-10);t?c.lineTo(X,Y):c.moveTo(X,Y);});c.stroke();}
+  const unit=act[0].res.kind==='colour'?'':' px';
+  c.fillStyle='#8d989f';c.fillText(`±${mx<0.01?mx.toExponential(1):mx.toFixed(mx<1?3:1)}${unit}`,6,13);
+  const lbl=`${(act[0].res.s.length/probeFs(act[0].res)).toFixed(2)} s real time`;c.fillText(lbl,W-c.measureText(lbl).width-6,H-5);
+}
+let lastTraceW=-1;const traceRO=new ResizeObserver(ents=>{const w=Math.round(ents[0].contentRect.width);if(w===lastTraceW)return;lastTraceW=w;requestAnimationFrame(drawTrace);});
+traceRO.observe(trace);
+$('plotMode').onchange=()=>{drawTrace();drawSpec();};$('ftWin').onchange=drawSpec;$('sgProbe').onchange=drawSpec;
+const spec=$('spec');
+// Amplitude (0-peak) of a sinusoid from a Hann-windowed FFT bin: 4|X|/n.
+const binAmp=(sp,k)=>4*Math.sqrt(sp.pow[k])/sp.n;
+/* Short-time spectra of a probe signal: Hann windows, 1/8 window hop, amplitudes in signal units (0-peak). */
+function stft(s,fs){
+  const n=s.length,ws=+$('ftWin').value;let Nw=Math.round((ws>0?ws:2)*fs);Nw=Math.max(16,Math.min(Nw,Math.floor(n/2)));
+  if(n<32)return null;let N=1;while(N<Nw*2)N<<=1;const hop=Math.max(1,Math.floor(Nw/8));
+  const win=new Float64Array(Nw);for(let i=0;i<Nw;i++)win[i]=0.5-0.5*Math.cos(2*Math.PI*i/(Nw-1));
+  const re=new Float64Array(N),im=new Float64Array(N),frames=[];
+  for(let st=0;st+Nw<=n;st+=hop){let m=0;for(let i=0;i<Nw;i++)m+=s[st+i];m/=Nw;
+    re.fill(0);im.fill(0);for(let i=0;i<Nw;i++)re[i]=(s[st+i]-m)*win[i];fft(re,im);
+    const a=new Float32Array(N/2);for(let k=1;k<N/2;k++)a[k]=4*Math.hypot(re[k],im[k])/Nw;frames.push({t:(st+Nw/2)/fs,a});}
+  return{frames,N,df:fs/N,Nw,fs,dur:n/fs,lo:Math.max(1,Math.ceil((fs/Nw)/(fs/N)))};
+}
+function sgColour(v){ // 0..1 -> black, deep teal, phosphor green, amber, white
+  const st=[[0,[11,14,16]],[0.35,[13,90,85]],[0.65,[57,224,155]],[0.88,[255,181,71]],[1,[255,250,235]]];
+  for(let i=1;i<st.length;i++)if(v<=st[i][0]){const [a,ca]=st[i-1],[b,cb]=st[i],f=(v-a)/(b-a);return ca.map((c,j)=>c+(cb[j]-c)*f);}return st[st.length-1][1];}
+function syncSgProbe(){const sel=$('sgProbe'),cur=sel.value,act=probes.filter(p=>p.res&&p.res.s);
+  sel.innerHTML=act.map(p=>`<option value="${p.id}">Spectrogram: P${p.id}</option>`).join('');
+  if(act.some(p=>String(p.id)===cur))sel.value=cur;sel.classList.toggle('hide',plotMode()!=='sgram'||!act.length);}
+function drawFreqTime(cv,kind){
+  const r=cv.getBoundingClientRect(),dpr=devicePixelRatio||1;cv.width=r.width*dpr;cv.height=r.height*dpr;
+  const c=cv.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);const W=r.width,H=r.height;c.clearRect(0,0,W,H);c.font='12px IBM Plex Mono,monospace';
+  const act=probes.filter(p=>p.res&&p.res.s);syncSgProbe();
+  if(!act.length){c.fillStyle='#8d989f';c.fillText(isLive()?'Tap the live image to add probes':'Add a probe (tap the video) to see frequency over time',12,H/2);return;}
+  const fs=probeFs(act[0].res),L=40,B=20,T=6,Rr=6,pw=W-L-Rr,ph=H-B-T;
+  const shown=kind==='sgram'?act.filter(p=>String(p.id)===$('sgProbe').value).slice(0,1):act;
+  const sts=shown.map(p=>({p,S:stft(p.res.s,probeFs(p.res))})).filter(o=>o.S&&o.S.frames.length);
+  if(!sts.length){c.fillStyle='#8d989f';c.fillText('Not enough data yet for this window length',12,H/2);return;}
+  const dur=Math.max(...sts.map(o=>o.S.dur)),fmax=fs/2,X=t=>L+t/dur*pw,Y=f=>T+ph-f/fmax*ph;
+  if(kind==='sgram'){const S=sts[0].S,nf=S.frames.length,K=S.N/2;let mx=1e-12;for(const f of S.frames)for(let k=S.lo;k<K;k++)mx=Math.max(mx,f.a[k]);
+    const img=new ImageData(nf,K);
+    for(let i=0;i<nf;i++)for(let k=0;k<K;k++){const db=20*Math.log10((S.frames[i].a[k]||1e-12)/mx),v=k<S.lo?0:Math.max(0,1+db/40),col=sgColour(v),o=((K-1-k)*nf+i)*4;
+      img.data[o]=col[0];img.data[o+1]=col[1];img.data[o+2]=col[2];img.data[o+3]=255;}
+    const tc=document.createElement('canvas');tc.width=nf;tc.height=K;tc.getContext('2d').putImageData(img,0,0);
+    const x0=X(S.frames[0].t-S.Nw/S.fs/16),x1=X(S.frames[nf-1].t+S.Nw/S.fs/16);c.imageSmoothingEnabled=nf<pw;c.drawImage(tc,x0,T,Math.max(2,x1-x0),ph);
+    c.fillStyle='#8d989f';const lbl=`P${sts[0].p.id} · 40 dB range · top ${mx<0.01?mx.toExponential(1):mx.toFixed(3)}${sts[0].p.res.kind==='colour'?'':' px'}`;c.fillText(lbl,W-Rr-c.measureText(lbl).width-4,T+12);
+  }
+  const [fl,fh]=[+$('fl').value,+$('fh').value];
+  if(kind==='sgram'){c.save();c.strokeStyle='#ffb547';c.setLineDash([5,4]);c.lineWidth=1.2;for(const f of [fl,Math.min(fh,fmax)]){c.beginPath();c.moveTo(L,Y(f));c.lineTo(L+pw,Y(f));c.stroke();}c.restore();}
+  else{c.fillStyle='rgba(255,181,71,.16)';c.fillRect(L,Y(Math.min(fh,fmax)),pw,Math.max(2,Y(fl)-Y(Math.min(fh,fmax))));}
+  if(kind==='ftpeak')for(const {p,S} of sts){const K=S.N/2,pk=S.frames.map(f=>{let b=S.lo;for(let k=S.lo;k<K;k++)if(f.a[k]>f.a[b])b=k;return{t:f.t,f:b*S.df,a:f.a[b]};});
+    const amax=Math.max(...pk.map(q=>q.a))||1;c.strokeStyle=p.col;c.fillStyle=p.col;c.lineWidth=1.8;let on=false;c.beginPath();
+    for(const q of pk){if(q.a<amax*0.15){on=false;continue;}const x=X(q.t),y=Y(q.f);if(on)c.lineTo(x,y);else c.moveTo(x,y);on=true;}c.stroke();
+    for(const q of pk)if(q.a>=amax*0.15){c.globalAlpha=0.35+0.65*q.a/amax;c.fillRect(X(q.t)-1.5,Y(q.f)-1.5,3,3);}c.globalAlpha=1;}
+  c.fillStyle='#8d989f';c.strokeStyle='#2d353b';c.lineWidth=1;
+  const nY=H<200?4:6;for(let i=0;i<=nY;i++){const f=fmax*i/nY,y=Y(f);c.beginPath();c.moveTo(L,y);c.lineTo(L+pw,y);c.stroke();const t=f<10?f.toFixed(1):f.toFixed(0);c.fillText(t,L-6-c.measureText(t).width,y+4);}
+  c.fillText('Hz',4,T+10);
+  const nX=W<420?3:6;for(let i=0;i<=nX;i++){const t=dur*i/nX,x=X(t),s=(isLive()?(t-dur).toFixed(1):t.toFixed(1))+'s';c.fillText(s,Math.min(W-c.measureText(s).width-2,Math.max(L,x-10)),H-5);}
+  cv.__ft={L,T,ph,fmax};
+}
+function drawSpec(){
+  const mode=plotMode();$('ftOpts').classList.toggle('hide',mode!=='ftpeak'&&mode!=='sgram');$('specFig').style.height=(mode==='ftpeak'||mode==='sgram')?'260px':'';
+  if(mode==='ftpeak'||mode==='sgram'){drawFreqTime(spec,mode);return;}
+  if(mode==='time'){drawTraceOn(spec);return;}
+  const r=spec.getBoundingClientRect(),dpr=devicePixelRatio||1;spec.width=r.width*dpr;spec.height=r.height*dpr;
+  const c=spec.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);const W=r.width,H=r.height;c.clearRect(0,0,W,H);
+  c.font='12px IBM Plex Mono,monospace';
+  const lv=isLive(),p0=probes.find(p=>p.res&&p.res.sp);
+  if(lv?!p0:!S.spec){c.fillStyle='#8d989f';c.fillText(lv?'Tap the live image to add probes':'Load frames to see the spectrum',12,H/2);return;}
+  const pow=lv?null:S.spec.pow,fs=lv?p0.res.fs:S.spec.fsLoad*(+$('slow').value||1),N=lv?p0.res.sp.N:S.spec.N,df=fs/N,K=N/2,pad=22;
+  const x=f=>f/(fs/2)*(W-12)+6;
+  const [fl,fh]=[+$('fl').value,+$('fh').value];
+  c.fillStyle='rgba(255,181,71,.22)';c.fillRect(x(fl),0,Math.max(2,x(Math.min(fh,fs/2))-x(fl)),H-pad);
+  let mx=0,pk=2;const lo=Math.max(2,Math.ceil(0.1/df));
+  if(pow){for(let k=lo;k<K;k++){if(pow[k]>mx){mx=pow[k];pk=k;}}}
+  if(pow&&mode==='shape'){
+    c.strokeStyle='#39e09b';c.lineWidth=1.5;c.beginPath();
+    for(let k=1;k<K;k++){const X=x(k*df),Y=(H-pad)-Math.min(1,Math.sqrt(pow[k]/mx))*(H-pad-8);k===1?c.moveTo(X,Y):c.lineTo(X,Y);}c.stroke();}
+  const lop0=sp=>Math.max(2,Math.ceil(0.1/(probeFs(sp.res)/sp.res.sp.N)));
+  const act=probes.filter(p=>p.res&&p.res.sp);
+  let gmax=0;if(mode==='amp')for(const p of act){const sp=p.res.sp;for(let k=lop0(p);k<sp.N/2;k++)gmax=Math.max(gmax,binAmp(sp,k));}
+  for(const p of act){const sp=p.res.sp,pp=sp.pow,Kp=sp.N/2,dfp=probeFs(p.res)/sp.N,lop=lop0(p);
+    let m2=0;if(mode==='shape'){for(let k=lop;k<Kp;k++)m2=Math.max(m2,pp[k]);if(!m2)continue;}else if(!gmax)continue;
+    const yv=k=>mode==='amp'?binAmp(sp,k)/gmax:Math.sqrt(pp[k]/m2);
+    c.strokeStyle=p.col;c.lineWidth=1.3;c.beginPath();
+    for(let k=1;k<Kp;k++){const X=x(k*dfp),Y=(H-pad)-Math.min(1,yv(k))*(H-pad-8);k===1?c.moveTo(X,Y):c.lineTo(X,Y);}c.stroke();}
+  if(mode==='amp'){c.fillStyle='#8d989f';
+    const t=act.length?`${gmax<0.01?gmax.toExponential(1):gmax.toFixed(gmax<1?3:2)}${act[0].res.kind==='colour'?' level':' px'} (0-peak)`:(pow?'Add probes to plot amplitude in real units':'');
+    c.fillText(t,8,14);}
+  c.fillStyle='#8d989f';const nT=W<420?4:8;
+  for(let i=0;i<=nT;i++){const f=fs/2*i/nT;const X=x(f);c.fillRect(X,H-pad,1,4);const s=f<10?f.toFixed(1):f.toFixed(0);c.fillText(s,Math.min(W-c.measureText(s).width-2,Math.max(2,X-8)),H-5);}
+  if(pow&&mode==='shape'){c.fillStyle='#ffb547';const pf=pk*df,lbl=`peak ${pf.toFixed(2)} Hz`;c.fillText(lbl,Math.max(4,W-c.measureText(lbl).width-8),14);S.spec.peak=pf;}
+}
+spec.addEventListener('click',e=>{
+  if(plotMode()==='time')return;
+  if(plotMode()==='ftpeak'||plotMode()==='sgram'){const g=spec.__ft;if(!g)return;const r=spec.getBoundingClientRect(),f=(g.T+g.ph-(e.clientY-r.top))/g.ph*g.fmax;
+    if(f>0&&f<g.fmax){$('fl').value=(f*0.8).toFixed(2);$('fh').value=(f*1.2).toFixed(2);$('preset').value='';onParams();}return;}
+  const lv=isLive(),p0=probes.find(p=>p.res&&p.res.sp);if(lv?!p0:!S.spec)return;
+  const src=lv?p0.res.sp:S.spec,r=spec.getBoundingClientRect(),fs=lv?p0.res.fs:S.spec.fsLoad*(+$('slow').value||1);
+  let f=(e.clientX-r.left-6)/(r.width-12)*fs/2;
+  // snap to the local maximum within ±4 bins
+  const df=fs/src.N,k0=Math.round(f/df);let best=k0;for(let k=Math.max(1,k0-4);k<=Math.min(src.N/2-1,k0+4);k++)if(src.pow[k]>src.pow[best])best=k;
+  f=Math.max(df,best*df);
+  $('fl').value=(f*0.8).toFixed(2);$('fh').value=(f*1.2).toFixed(2);$('preset').value='';onParams();
+});
+let lastSpecW=-1;const specRO=new ResizeObserver(ents=>{const w=Math.round(ents[0].contentRect.width);if(w===lastSpecW)return;lastSpecW=w;requestAnimationFrame(drawSpec);});
+specRO.observe(spec);
+
+/* ================= live mode ================= */
+const live={on:false,stream:null,mag:null,fsUsed:30,facing:'environment',view:'amp',rec:null};
+const lv=document.createElement('video');lv.playsInline=true;lv.muted=true;
+const lc=$('liveOut'),lctx=lc.getContext('2d');
+const pc=document.createElement('canvas'),pctx=pc.getContext('2d',{willReadFrequently:true});
+let lOut=null,lImg=null,lTimes=[],lCount=0;
+function camConstraints(){
+  const id=$('camSel').value,res=$('camRes').value,fps=+$('camFps').value,v={};
+  if(id)v.deviceId={exact:id};else v.facingMode={ideal:live.facing};
+  if(res!=='0'){const [w,h]=res.split('x').map(Number);v.width={ideal:w};v.height={ideal:h};}
+  if(fps)v.frameRate={ideal:fps};
+  return{video:v,audio:false};
+}
+async function listCams(){
+  try{
+    const devs=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
+    const sel=$('camSel'),cur=sel.value;
+    sel.innerHTML='<option value="">Default / rear</option>';
+    devs.forEach((d,i)=>{const o=document.createElement('option');o.value=d.deviceId;o.textContent=d.label||`Camera ${i+1}`;sel.appendChild(o);});
+    if([...sel.options].some(o=>o.value===cur))sel.value=cur;
+  }catch(e){}
+}
+if(navigator.mediaDevices&&navigator.mediaDevices.addEventListener)navigator.mediaDevices.addEventListener('devicechange',listCams);
+function camReport(extra){
+  const t=live.stream&&live.stream.getVideoTracks()[0];if(!t)return;
+  const st=t.getSettings?t.getSettings():{};let caps={};try{caps=t.getCapabilities?t.getCapabilities():{};}catch(e){}
+  const fr=caps.frameRate&&caps.frameRate.max?` (max ${Math.round(caps.frameRate.max)} fps`:'';
+  const rr=caps.width&&caps.width.max?`${fr?', ':' ('}up to ${caps.width.max}×${caps.height.max})`:(fr?')':'');
+  $('camInfo').textContent=`Camera is giving ${st.width||lv.videoWidth}×${st.height||lv.videoHeight} at ${st.frameRate?(+st.frameRate).toFixed(0):'?'} fps${fr}${rr}${t.label?' — '+t.label:''}.${extra?' '+extra:''}`;
+}
+async function lockCam(){
+  const t=live.stream&&live.stream.getVideoTracks()[0];if(!t||!t.getCapabilities)return'';
+  let caps;try{caps=t.getCapabilities();}catch(e){return'';}
+  const st=t.getSettings(),adv={},done=[];
+  if(caps.exposureMode&&caps.exposureMode.includes('manual')){adv.exposureMode='manual';if(st.exposureTime)adv.exposureTime=st.exposureTime;done.push('exposure');}
+  if(caps.focusMode&&caps.focusMode.includes('manual')){adv.focusMode='manual';if(st.focusDistance!=null)adv.focusDistance=st.focusDistance;done.push('focus');}
+  if(caps.whiteBalanceMode&&caps.whiteBalanceMode.includes('manual')){adv.whiteBalanceMode='manual';if(st.colorTemperature)adv.colorTemperature=st.colorTemperature;done.push('white balance');}
+  if(!done.length)return'This camera/browser does not allow locking exposure, focus or white balance.';
+  try{await t.applyConstraints({advanced:[adv]});return'Locked: '+done.join(', ')+'.';}catch(e){return'Could not lock settings ('+(e.name||e)+').';}
+}
+async function startLive(){
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){$('liveStatus').textContent='No camera access in this browser (needs https or a local file in Chrome).';return;}
+  $('liveStart').disabled=true;
+  try{live.stream=await navigator.mediaDevices.getUserMedia(camConstraints());}
+  catch(e){
+    // A strict combination can fail (e.g. 4K at 240 fps): retry with just the camera choice.
+    try{const c=camConstraints();live.stream=await navigator.mediaDevices.getUserMedia({video:c.video.deviceId?{deviceId:c.video.deviceId}:{facingMode:c.video.facingMode},audio:false});
+      $('liveStatus').textContent='Requested mode not available — using the camera default.';}
+    catch(e2){$('liveStart').disabled=false;$('liveStatus').textContent='Camera not available here ('+(e2.name||e2)+'). Inside the Claude app the camera is blocked — open the saved HTML file in a browser to use live mode.';return;}
+  }
+  listCams();
+  lv.srcObject=live.stream;await lv.play();
+  const W=Math.round(Math.min(+$('lpw').value,lv.videoWidth)/2)*2,H=Math.round(W*lv.videoHeight/lv.videoWidth/2)*2;
+  pc.width=W;pc.height=H;live.W=W;live.H=H;
+  const st=live.stream.getVideoTracks()[0].getSettings?live.stream.getVideoTracks()[0].getSettings():{};
+  live.fsUsed=st.frameRate?Math.round(+st.frameRate):30;live.camFps=st.frameRate?Math.round(+st.frameRate):0;
+  live.gpu=false;
+  if(wantGPU()){const g=getGPU('L');if(g){try{g.alloc(W,H,0);g.setParams(readParams(live.fsUsed));g.first=true;live.mag=g;live.gpu=true;}catch(e){engInfo('GPU live mode failed ('+(e.message||e)+') — using the CPU engine.');}}}
+  if(!live.gpu){live.mag=makeMag(W,H,ampMode);live.mag.setParams(readParams(live.fsUsed));}
+  lOut=new Uint8ClampedArray(W*H*4);lImg=new ImageData(W,H);lTimes=[];lCount=0;
+  live.on=true;liveProbeReset();liveLayout();$('liveEmpty').classList.add('hide');
+  $('liveStop').disabled=false;$('liveRec').disabled=!pickMime();$('camScan').disabled=false;
+  camReport();
+  if($('camLock').checked){const stream=live.stream;setTimeout(async()=>{if(live.stream!==stream)return;const m=await lockCam();camReport(m);if(live.mag)live.mag.first=true;},2000);}
+  liveLoop();
+}
+async function restartLive(){if(live.on){stopLive();await startLive();}}
+/* Mode scan: try common sizes on the running track (native modes only where the browser supports resizeMode)
+   and record the best frame rate the camera gives at each. */
+const SCAN_RES=[[320,240],[640,360],[640,480],[800,600],[960,540],[1024,768],[1280,720],[1280,960],[1600,1200],[1920,1080],[2560,1440],[2592,1944],[3264,2448],[3840,2160],[4096,2160]];
+function setSelect(sel,val,label){if(![...sel.options].some(o=>o.value===val)){const o=document.createElement('option');o.value=val;o.textContent=label;sel.insertBefore(o,sel.lastElementChild);}sel.value=val;}
+async function scanModes(){
+  const t=live.stream&&live.stream.getVideoTracks()[0];if(!t)return;
+  let caps={};try{caps=t.getCapabilities?t.getCapabilities():{};}catch(e){}
+  const maxW=caps.width&&caps.width.max||99999,maxH=caps.height&&caps.height.max||99999,maxF=caps.frameRate&&caps.frameRate.max||240;
+  const native=Array.isArray(caps.resizeMode)&&caps.resizeMode.includes('none');
+  const before=t.getConstraints?t.getConstraints():{};
+  live.scanning=true;$('camScan').disabled=true;const box=$('camModes');box.textContent='';
+  const found=new Map();const cand=SCAN_RES.filter(([w,h])=>w<=maxW&&h<=maxH);
+  for(let i=0;i<cand.length;i++){const [w,h]=cand[i];
+    $('camModeInfo').textContent=`Testing ${w}×${h}… (${i+1}/${cand.length})`;
+    const c={width:{exact:w},height:{exact:h},frameRate:{ideal:maxF}};if(native)c.resizeMode={exact:'none'};
+    try{await t.applyConstraints(c);await sleep(150);const st=t.getSettings();
+      if(st.width===w&&st.height===h){const k=w+'x'+h,f=Math.round(+st.frameRate||0);if(!found.has(k)||found.get(k).f<f)found.set(k,{w,h,f});}
+    }catch(e){}
+  }
+  try{await t.applyConstraints(before);}catch(e){}
+  live.scanning=false;
+  const modes=[...found.values()].sort((a,b)=>a.w*a.h-b.w*b.h);
+  if(!modes.length){box.textContent='';$('camModeInfo').textContent='No modes could be confirmed — this browser may not let pages switch camera modes.';}
+  else{
+    box.innerHTML=modes.map(m=>`<button data-w="${m.w}" data-h="${m.h}" data-f="${m.f}">${m.w}×${m.h}${m.f?` · up to ${m.f} fps`:''}</button>`).join('');
+    $('camModeInfo').textContent=`Found ${modes.length} mode${modes.length>1?'s':''}${native?' (native, no browser scaling)':' (this browser may scale, so some may not be true camera modes)'}. Tap one to use it.`;
+  }
+  await restartLive();
+}
+$('camScan').onclick=scanModes;
+$('camModes').onclick=e=>{const b=e.target.closest('button');if(!b)return;
+  const w=b.dataset.w,h=b.dataset.h,f=b.dataset.f;
+  setSelect($('camRes'),`${w}x${h}`,`${w} × ${h}`);if(+f)setSelect($('camFps'),String(f),`${f} fps`);
+  [...$('camModes').children].forEach(x=>x.classList.toggle('on',x===b));restartLive();};
+['camSel','camRes','camFps','lpw'].forEach(id=>$(id).addEventListener('change',restartLive));
+function liveLayout(){const {W,H}=live;if(!W)return;const side=live.view==='side',vert=live.vert=stackVertical(W,H,lc.parentElement);lc.width=side&&!vert?W*2:W;lc.height=side&&vert?H*2:H;fitCanvas(lc);}
+function liveLoop(){
+  if(!live.on)return;
+  if(live.scanning){('requestVideoFrameCallback' in lv)?lv.requestVideoFrameCallback(liveLoop):requestAnimationFrame(liveLoop);return;}
+  const next=()=>('requestVideoFrameCallback' in lv)?lv.requestVideoFrameCallback(liveLoop):requestAnimationFrame(liveLoop);
+  const now=performance.now();lTimes.push(now);if(lTimes.length>40)lTimes.shift();
+  const {W,H}=live;let src=null;
+  if(live.gpu){
+    GPUL.uploadVideo(lv);GPUL.step(-1);lctx.drawImage(GPUL.render({view:live.view,layer:-1,side:live.view==='side',vert:live.vert}),0,0);
+    if(probes.length){pctx.drawImage(lv,0,0,W,H);src=pctx.getImageData(0,0,W,H).data;}
+  }else{pctx.drawImage(lv,0,0,W,H);src=pctx.getImageData(0,0,W,H).data;live.mag.process(src,lOut);}
+  if(live.gpu){}
+  else if(live.view==='motion'){const d=lImg.data;for(let j=0;j<d.length;j+=4){d[j]=128+lOut[j]-src[j];d[j+1]=128+lOut[j+1]-src[j+1];d[j+2]=128+lOut[j+2]-src[j+2];d[j+3]=255;}lctx.putImageData(lImg,0,0);}
+  else if(live.view==='side'){lImg.data.set(src);lctx.putImageData(lImg,0,0);lImg.data.set(lOut);const v=live.vert;lctx.putImageData(lImg,v?0:W,v?H:0);}
+  else{lImg.data.set(lOut);lctx.putImageData(lImg,0,0);}
+  if(probes.length){
+    if(live.view==='side'){drawProbes(lctx,0,0,W,H);drawProbes(lctx,live.vert?0:W,live.vert?H:0,W,H);}else drawProbes(lctx,0,0,W,H);
+    liveProbeFeed(src);if(now-(live.lastProbe||0)>1000){live.lastProbe=now;liveProbeUpdate();}
+  }
+  if(++lCount%30===0&&lTimes.length>10){
+    const fps=(lTimes.length-1)/((lTimes[lTimes.length-1]-lTimes[0])/1000);
+    if(Math.abs(fps-live.fsUsed)/live.fsUsed>0.08){live.fsUsed=Math.round(fps*10)/10;live.mag.setParams(readParams(live.fsUsed));checkNyq();}
+    $('liveStatus').textContent=`${live.gpu?'GPU':'CPU'} · processing ${W}×${H} at ${fps.toFixed(1)} fps${live.camFps&&fps<live.camFps*0.85?` (camera ${live.camFps} fps — can't keep up, lower processing width)`:''} · band ${live.mag.band[0].toFixed(2)}–${live.mag.band[1].toFixed(2)} Hz${live.rec?' · REC':''}`;
+  }
+  next();
+}
+function stopLive(){
+  if(live.rec)live.rec.stop();
+  live.on=false;if(live.stream)live.stream.getTracks().forEach(t=>t.stop());live.stream=null;live.mag=null;
+  $('liveStart').disabled=false;$('liveStop').disabled=true;$('liveRec').disabled=true;$('camScan').disabled=true;
+}
+lc.addEventListener('click',e=>tapImage(lc,e));
+$('liveStart').onclick=startLive;$('liveStop').onclick=stopLive;
+$('liveFlip').onclick=async()=>{live.facing=live.facing==='environment'?'user':'environment';$('camSel').value='';await restartLive();};
+$('liveViews').onclick=e=>{const b=e.target.closest('button');if(!b)return;[...$('liveViews').children].forEach(x=>x.classList.toggle('on',x===b));live.view=b.dataset.v;liveLayout();};
+$('liveRec').onclick=()=>{
+  if(live.rec){live.rec.stop();return;}
+  const mime=pickMime(),chunks=[];const rec=new MediaRecorder(lc.captureStream(Math.min(60,Math.round(live.fsUsed)||30)),{mimeType:mime,videoBitsPerSecond:8e6});
+  rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+  rec.onstop=async()=>{live.rec=null;$('liveRec').textContent='Record';$('liveRec').classList.remove('on');
+    const msg=await saveBlob(new Blob(chunks,{type:mime.split(';')[0]}),`motion-live.${mime.includes('mp4')?'mp4':'webm'}`);$('liveStatus').textContent=msg;};
+  rec.start(250);live.rec=rec;$('liveRec').textContent='Stop recording';$('liveRec').classList.add('on');
+};
+drawSpec();
+}
+</script>
+</body>
+</html>
